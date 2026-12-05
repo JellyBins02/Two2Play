@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111827">
+  <title>Two2Play</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main id="app" class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Two2Play home"><span class="brand-mark">↗</span> Two2Play</a>
+      <span id="connection-status" class="connection-status">Not connected</span>
+    </header>
+
+    <section id="screen-home" class="screen active">
+      <div class="home-content">
+        <div class="eyebrow">JUST THE TWO OF YOU</div>
+        <h1>Make room<br>for a little fun.</h1>
+        <p class="lead">Create a private room or join one that's already waiting.</p>
+        <div class="home-actions">
+          <button id="go-create" class="button button-primary button-large">Create room <span>↗</span></button>
+          <button id="go-join" class="button button-secondary button-large">Join room <span>→</span></button>
+        </div>
+      </div>
+      <div class="home-decoration" aria-hidden="true">
+        <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+        <div class="decor-dot dot-one"></div><div class="decor-dot dot-two"></div>
+        <div class="decor-card"><span>2</span><small>PLAYERS</small></div>
+      </div>
+      <footer class="screen-footer">A private little corner for two.</footer>
+    </section>
+
+    <section id="screen-name" class="screen">
+      <button class="back-button" data-back="home">← Back</button>
+      <div class="form-panel">
+        <div class="eyebrow" id="name-eyebrow">CREATE A ROOM</div>
+        <h2 id="name-heading">What should we call you?</h2>
+        <p class="muted">Choose the name your partner will see.</p>
+        <form id="name-form">
+          <label for="player-name">Your name</label>
+          <input id="player-name" name="playerName" maxlength="18" autocomplete="nickname" placeholder="e.g. Alex" required>
+          <button id="name-submit" class="button button-primary button-large" type="submit">Continue <span>→</span></button>
+          <p id="name-error" class="error-message" role="alert"></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="screen-join" class="screen">
+      <button class="back-button" data-back="home">← Back</button>
+      <div class="form-panel">
+        <div class="eyebrow">JOIN A ROOM</div>
+        <h2>You've got an invite.</h2>
+        <p class="muted">Enter the room code and choose your player name.</p>
+        <form id="join-form">
+          <label for="join-code">Room code</label>
+          <input id="join-code" maxlength="6" autocapitalize="characters" placeholder="ABC123" required>
+          <label for="join-name">Your name</label>
+          <input id="join-name" maxlength="18" autocomplete="nickname" placeholder="What should we call you?" required>
+          <button class="button button-primary button-large" type="submit">Join room <span>→</span></button>
+          <p id="join-error" class="error-message" role="alert"></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="screen-games" class="screen">
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow">YOUR ROOM</div>
+          <h2>Choose a game</h2>
+          <p class="muted">Pick something to play together.</p>
+        </div>
+        <button id="leave-room" class="text-button">Leave room</button>
+      </div>
+      <div class="room-code-panel">
+        <div class="room-code-info">
+          <span class="tiny-label">ROOM CODE</span>
+          <strong id="visible-room-code">------</strong>
+        </div>
+        <button id="share-room" class="button button-share"><span aria-hidden="true">↗</span> Share</button>
+      </div>
+      <div class="section-label">AVAILABLE GAMES <span>01</span></div>
+      <button id="open-rowing" class="game-card">
+        <div class="game-art" aria-hidden="true"><span class="red-boat">▰</span><span class="blue-boat">▰</span><span class="water-line"></span></div>
+        <div class="game-copy">
+          <span class="game-tag">2 PLAYERS · COMPETITIVE</span>
+          <strong>Rowing Race</strong>
+          <small>Tap fast. Race to the finish.</small>
+        </div>
+        <span class="game-arrow">→</span>
+      </button>
+      <p id="room-players" class="room-players">Waiting for the other player…</p>
+    </section>
+
+    <section id="screen-rowing" class="screen">
+      <button class="back-button" id="back-to-games">← All games</button>
+      <div class="race-heading">
+        <div class="eyebrow">ROWING RACE</div>
+        <h2>Ready, set, row.</h2>
+        <p id="race-message" class="muted">Waiting for both players…</p>
+      </div>
+      <div class="race-track">
+        <div class="finish-label">FINISH</div>
+        <div class="lane">
+          <div class="lane-name"><span class="player-dot red"></span><span id="red-player-name">Player A</span></div>
+          <div class="track"><div id="red-progress" class="progress red-progress"></div><span id="red-boat" class="boat red-boat-icon">🚣</span></div>
+          <div id="red-percent" class="percent">0%</div>
+        </div>
+        <div class="lane">
+          <div class="lane-name"><span class="player-dot blue"></span><span id="blue-player-name">Player B</span></div>
+          <div class="track"><div id="blue-progress" class="progress blue-progress"></div><span id="blue-boat" class="boat blue-boat-icon">🚣</span></div>
+          <div id="blue-percent" class="percent">0%</div>
+        </div>
+      </div>
+      <div class="race-controls">
+        <div class="race-status-row"><span id="race-countdown">Waiting for players</span><span id="race-role">YOUR BOAT</span></div>
+        <button id="row-button" class="row-button" disabled>WAITING…</button>
+        <p class="race-hint">Tap your button as fast as you can.</p>
+      </div>
+      <div class="race-bottom-actions">
+        <button id="reset-race" class="button button-secondary">New race</button>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

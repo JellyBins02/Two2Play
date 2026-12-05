@@ -1,0 +1,88 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap');
+
+:root{font-family:"DM Sans",sans-serif;color:#172033;background:#f4f6fa;font-synthesis:none;text-rendering:optimizeLegibility}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 80% 10%,#e4ebff 0,transparent 28%),#f4f6fa}
+button,input{font:inherit}
+button{cursor:pointer}
+.app-shell{width:min(100%,760px);min-height:100vh;margin:0 auto;padding:22px 26px 28px;position:relative;overflow:hidden;background:#fbfcff}
+.topbar{height:42px;display:flex;align-items:center;justify-content:space-between;position:relative;z-index:2}
+.brand{font:800 19px Manrope,sans-serif;color:#172033;text-decoration:none;letter-spacing:-.7px;display:flex;align-items:center;gap:9px}
+.brand-mark{width:27px;height:27px;border-radius:9px;background:#1d2c48;color:white;display:grid;place-items:center;font-size:19px}
+.connection-status{font-size:11px;color:#929bad}
+.screen{display:none;position:relative;min-height:calc(100vh - 100px);padding:36px 0 50px;z-index:1}
+.screen.active{display:block}
+#screen-home{min-height:calc(100vh - 100px);display:none;align-items:center}
+#screen-home.active{display:flex}
+.home-content{position:relative;z-index:2;max-width:440px;padding-bottom:36px}
+.eyebrow{font-size:10px;font-weight:800;letter-spacing:2px;color:#6880a8;margin-bottom:14px}
+h1,h2{font-family:Manrope,sans-serif;letter-spacing:-1.7px;color:#17233a;margin:0}
+h1{font-size:clamp(42px,8vw,66px);line-height:1.04}
+h2{font-size:clamp(30px,6vw,42px);line-height:1.12}
+.lead,.muted{color:#7d8799;line-height:1.65}
+.lead{font-size:15px;max-width:330px;margin:18px 0 30px}
+.home-actions{display:flex;gap:12px;flex-wrap:wrap}
+.button{border:0;border-radius:13px;padding:14px 18px;font-weight:700;transition:transform .15s,box-shadow .15s}
+.button:active,.row-button:active{transform:scale(.98)}
+.button-primary{background:#263b60;color:white;box-shadow:0 8px 18px #263b6024}
+.button-secondary{background:#eef1f7;color:#263b60;border:1px solid #e0e5ee}
+.button-large{min-width:175px;display:flex;align-items:center;justify-content:space-between;gap:22px}
+.home-decoration{position:absolute;right:1%;top:20%;width:300px;height:300px;opacity:.95;pointer-events:none}
+.orbit{position:absolute;border:1px solid #dce4f3;border-radius:50%;inset:10px}
+.orbit-two{inset:48px;border-style:dashed}
+.decor-card{position:absolute;right:50px;top:90px;width:118px;height:118px;border-radius:32px;background:linear-gradient(145deg,#263b60,#5275aa);box-shadow:0 24px 50px #263b6033;color:white;display:flex;align-items:center;justify-content:center;flex-direction:column;transform:rotate(9deg)}
+.decor-card span{font:800 52px Manrope;line-height:1}.decor-card small{font-size:9px;letter-spacing:2px;margin-top:5px}
+.decor-dot{position:absolute;width:16px;height:16px;border-radius:50%}.dot-one{background:#ff5a62;top:54px;right:64px}.dot-two{background:#347cf5;bottom:44px;left:36px;width:23px;height:23px}
+.screen-footer{position:absolute;bottom:16px;color:#a0a9b8;font-size:11px;letter-spacing:.3px}
+.back-button,.text-button{border:0;background:transparent;color:#71809a;font-weight:700;padding:8px 0}
+.form-panel{width:min(100%,430px);margin:8vh auto 0}
+.form-panel .muted{margin:12px 0 28px}
+form{display:grid;gap:10px}
+label,.tiny-label{font-size:10px;font-weight:800;letter-spacing:1.4px;color:#71809a;text-transform:uppercase}
+input{width:100%;padding:16px;border:1px solid #dfe5ef;border-radius:12px;background:white;color:#172033;outline:none;margin-bottom:12px}
+input:focus{border-color:#6685bd;box-shadow:0 0 0 3px #6685bd20}
+.error-message{font-size:12px;color:#d44750;min-height:16px;margin:0}
+.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin:12px 0 25px}
+.page-heading h2{font-size:36px}
+.page-heading .muted{margin:7px 0 0;font-size:13px}
+.text-button{font-size:12px}
+.room-code-panel{display:flex;align-items:center;justify-content:space-between;padding:17px 18px;background:#edf2fa;border:1px solid #e1e8f3;border-radius:16px;margin-bottom:34px}
+.room-code-info{display:grid;gap:5px}.room-code-info strong{font:800 25px Manrope;letter-spacing:3px;color:#1c2d4c}
+.button-share{background:white;color:#243b61;border:1px solid #dce4f0;padding:11px 16px;display:flex;align-items:center;gap:9px}
+.button-share span{font-size:18px}
+.section-label{font-size:10px;letter-spacing:1.6px;font-weight:800;color:#8591a5;margin-bottom:12px;display:flex;justify-content:space-between}
+.section-label span{color:#b0b8c5}
+.game-card{width:100%;border:1px solid #e5eaf2;background:white;border-radius:17px;padding:13px;display:flex;align-items:center;gap:15px;text-align:left;box-shadow:0 8px 24px #1b31500a}
+.game-card:hover{border-color:#c5d2e6;transform:translateY(-1px)}
+.game-art{width:78px;height:76px;border-radius:13px;background:linear-gradient(150deg,#d9e9f8,#edf5fb);position:relative;overflow:hidden;flex:none}
+.game-art:before{content:"";position:absolute;width:120px;height:36px;border-radius:50%;background:#9fc9e8;bottom:-15px;left:-15px}
+.game-art:after{content:"";position:absolute;width:90px;height:25px;border-radius:50%;background:#c3e0f1;bottom:2px;left:12px}
+.game-art .red-boat,.game-art .blue-boat{position:absolute;z-index:1;width:24px;height:9px;border-radius:3px 3px 9px 9px;transform:skew(-20deg)}
+.game-art .red-boat{background:#ef535b;top:27px;left:17px}.game-art .blue-boat{background:#347cf5;top:43px;left:39px}
+.water-line{position:absolute;z-index:2;top:23px;left:18px;width:48px;height:1px;background:#fff8}
+.game-copy{display:grid;gap:4px;flex:1}.game-tag{font-size:9px;font-weight:800;letter-spacing:1px;color:#8190a6}.game-copy strong{font:800 17px Manrope;color:#24334e}.game-copy small{font-size:11px;color:#929bad}.game-arrow{font-size:22px;color:#8090a8}
+.room-players{font-size:12px;color:#8490a3;margin-top:18px}
+.race-heading{text-align:center;margin:12px 0 25px}.race-heading h2{font-size:36px}.race-heading .muted{font-size:12px;margin:8px 0}
+.race-track{background:#eef4fa;border:1px solid #e0e8f2;border-radius:19px;padding:24px 15px 19px;position:relative}
+.finish-label{text-align:right;font-size:9px;font-weight:800;letter-spacing:2px;color:#8493a8;margin:0 4px 16px}
+.lane{display:grid;grid-template-columns:84px 1fr 35px;align-items:center;gap:8px;margin:18px 0}
+.lane-name{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;color:#4d5c73;overflow:hidden}
+.lane-name span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.player-dot{width:8px;height:8px;border-radius:50%;flex:none}.player-dot.red{background:#ef4c58}.player-dot.blue{background:#347cf5}
+.track{height:13px;background:#dce6f0;border-radius:20px;position:relative;margin-right:10px}
+.progress{height:100%;width:0;border-radius:20px;transition:width .12s linear}
+.red-progress{background:#ef4c58}.blue-progress{background:#347cf5}
+.boat{position:absolute;top:50%;transform:translate(0,-58%);font-size:23px;line-height:1;transition:left .12s linear;left:0}
+.red-boat-icon{filter:sepia(.5) saturate(3)}.blue-boat-icon{filter:hue-rotate(185deg) saturate(1.7)}
+.percent{font-size:10px;font-weight:800;color:#77869b;text-align:right}
+.race-controls{margin-top:22px;text-align:center}
+.race-status-row{display:flex;justify-content:space-between;color:#8490a3;font-size:9px;font-weight:800;letter-spacing:1px;margin:0 2px 10px}
+.row-button{width:100%;border:0;border-radius:17px;padding:21px;background:#ef4c58;color:white;font:800 22px Manrope;letter-spacing:1px;box-shadow:0 10px 20px #ef4c5830}
+.row-button.blue{background:#347cf5;box-shadow:0 10px 20px #347cf530}
+.row-button:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.race-hint{font-size:11px;color:#929bad;margin:10px 0}
+.race-bottom-actions{text-align:center;margin-top:16px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#1c2d4c;color:white;padding:12px 16px;border-radius:10px;font-size:12px;transition:.2s;z-index:10;max-width:90%;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media(max-width:560px){.app-shell{padding:18px 20px 24px}.home-decoration{right:-125px;top:15%;opacity:.48}.home-content{max-width:100%}.home-actions{flex-direction:column;max-width:280px}.button-large{width:100%}.form-panel{margin-top:10vh}.page-heading h2{font-size:31px}.lane{grid-template-columns:72px 1fr 30px;gap:5px}.lane-name{font-size:9px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
