@@ -28,6 +28,8 @@ let clientConns = {};
 let joinTimeout = null;
 let toastTimer = null;
 let tapLock = false;
+let lastSeenLaunchId = 0;
+let intentionalLeave = false;
 
 function showScreen(name) {
   screens.forEach(s => $(`screen-${s}`).classList.toggle("active", s === name));
@@ -86,22 +88,24 @@ function clearSession() {
   } catch {}
 }
 
-function cleanupPeer() {
+function cleanupPeer(destroyPeer = true) {
   clearTimeout(joinTimeout);
   joinTimeout = null;
   if (hostConn) {
     try { hostConn.close(); } catch {}
     hostConn = null;
   }
-  Object.values(clientConns).forEach(conn => {
-    try { conn.close(); } catch {}
-  });
-  clientConns = {};
-  if (peer) {
-    try { peer.destroy(); } catch {}
-    peer = null;
+  if (destroyPeer) {
+    Object.values(clientConns).forEach(conn => {
+      try { conn.close(); } catch {}
+    });
+    clientConns = {};
+    if (peer) {
+      try { peer.destroy(); } catch {}
+      peer = null;
+    }
+    myPeerId = null;
   }
-  myPeerId = null;
 }
 
 function broadcastRoom() {
@@ -190,11 +194,39 @@ function applyResetRace() {
   if (!isHost || !room) return;
   room.game = {
     selected: "rowing",
+    launchId: room.game?.launchId || 1,
     red: 0,
     blue: 0,
     winner: null
   };
   broadcastRoom();
+}
+
+function openSelectedGameAsHost(gameName) {
+  if (!isHost || !room) return;
+  const nextLaunchId = Number(room.game?.launchId || 0) + 1;
+  room.game = {
+    selected: gameName,
+    launchId: nextLaunchId,
+    red: Number(room.game?.red || 0),
+    blue: Number(room.game?.blue || 0),
+    winner: room.game?.winner || null
+  };
+  broadcastRoom();
+  if (gameName === "rowing") {
+    showScreen("rowing");
+  }
+}
+
+function syncClientToHostGame() {
+  if (isHost || !room?.game) return;
+  const launchId = Number(room.game.launchId || 0);
+  if (launchId > 0 && launchId !== lastSeenLaunchId) {
+    lastSeenLaunchId = launchId;
+    if (room.game.selected === "rowing") {
+      showScreen("rowing");
+    }
+  }
 }
 
 function handleHostMessage(conn, msg) {
@@ -250,9 +282,14 @@ function handleClientMessage(msg) {
     $("join-submit").disabled = false;
     player = msg.player;
     room = msg.room;
+    lastSeenLaunchId = Number(room?.game?.launchId || 0);
     saveSession();
     setConnection("Connected");
-    showScreen("games");
+    if (room?.game?.selected === "rowing" && lastSeenLaunchId > 0) {
+      showScreen("rowing");
+    } else {
+      showScreen("games");
+    }
     return;
   }
 
@@ -267,6 +304,7 @@ function handleClientMessage(msg) {
   if (msg.type === "room-state") {
     room = msg.room;
     renderRoom();
+    syncClientToHostGame();
     return;
   }
 
@@ -276,38 +314,21 @@ function handleClientMessage(msg) {
   }
 }
 
-function createHostRoom(hostName) {
-  if (typeof Peer === "undefined") {
-    toast("Peer connection library failed to load. Check your internet connection.");
-    $("name-submit").disabled = false;
-    return;
-  }
-
-  cleanupPeer();
-  isHost = true;
-  const code = makeRoomCode();
-  player = { slot: "A", name: hostName, id: crypto.randomUUID() };
-  room = {
-    code,
-    createdAt: Date.now(),
-    status: "waiting",
-    players: { A: { id: player.id, name: hostName } },
-    game: { selected: "rowing", red: 0, blue: 0, winner: null }
-  };
-
-  setConnection("Creating room…");
-  peer = new Peer(code, { config: { iceServers: ICE_SERVERS } });
-
-  peer.on("open", (id) => {
+function bindHostPeerEvents(targetPeer, hostName) {
+  targetPeer.on("open", (id) => {
     myPeerId = id;
-    room.code = id;
+    if (room) room.code = id;
     saveSession();
     setConnection("Room open");
     $("name-submit").disabled = false;
-    showScreen("games");
+    if (!$("screen-games").classList.contains("active") && !$("screen-rowing").classList.contains("active")) {
+      showScreen("games");
+    } else {
+      renderRoom();
+    }
   });
 
-  peer.on("connection", (conn) => {
+  targetPeer.on("connection", (conn) => {
     conn.on("data", (msg) => handleHostMessage(conn, msg));
     conn.on("close", () => {
       delete clientConns[conn.peer];
@@ -323,46 +344,79 @@ function createHostRoom(hostName) {
     });
   });
 
-  peer.on("error", (err) => {
+  targetPeer.on("error", (err) => {
+    if (intentionalLeave || !isHost || !room) return;
     $("name-submit").disabled = false;
     if (err.type === "unavailable-id") {
+      if (myPeerId) {
+        setConnection("Room open");
+        return;
+      }
       toast("Room code collision—retrying…");
       createHostRoom(hostName);
       return;
     }
-    setConnection("Connection issue");
-    toast(`Couldn't open room: ${err.type || err.message || "network error"}`);
+    if (!["network", "socket-error", "socket-closed", "server-error", "disconnected"].includes(err.type)) {
+      setConnection("Connection issue");
+      toast(`Couldn't open room: ${err.type || err.message || "network error"}`);
+    }
   });
 }
 
-function joinHostRoom(rawCode, guestName) {
+function createHostRoom(hostName, existingCode = null) {
+  if (typeof Peer === "undefined") {
+    toast("Peer connection library failed to load. Check your internet connection.");
+    $("name-submit").disabled = false;
+    return;
+  }
+
+  intentionalLeave = false;
+  cleanupPeer(true);
+  isHost = true;
+  const code = existingCode || makeRoomCode();
+  if (!room || !player) {
+    player = { slot: "A", name: hostName, id: crypto.randomUUID() };
+    room = {
+      code,
+      createdAt: Date.now(),
+      status: "waiting",
+      players: { A: { id: player.id, name: hostName } },
+      game: { selected: null, launchId: 0, red: 0, blue: 0, winner: null }
+    };
+  } else {
+    room.code = code;
+  }
+
+  setConnection("Creating room…");
+  peer = new Peer(code, { config: { iceServers: ICE_SERVERS } });
+  bindHostPeerEvents(peer, hostName);
+}
+
+function connectClientToHost(targetCode, guestName, isReconnect = false) {
   if (typeof Peer === "undefined") {
     $("join-submit").disabled = false;
     $("join-error").textContent = "Peer connection library failed to load.";
     return;
   }
 
-  const targetCode = normalizeCode(rawCode);
-  if (!targetCode) {
-    $("join-submit").disabled = false;
-    $("join-error").textContent = "Enter a valid room code and your name.";
-    return;
-  }
-
-  cleanupPeer();
+  cleanupPeer(true);
   isHost = false;
-  $("join-error").textContent = "";
-  setConnection("Connecting…");
+  if (!isReconnect) {
+    $("join-error").textContent = "";
+    setConnection("Connecting…");
+  }
 
   peer = new Peer(undefined, { config: { iceServers: ICE_SERVERS } });
 
-  joinTimeout = setTimeout(() => {
-    if (!room) {
-      $("join-submit").disabled = false;
-      setConnection("Not connected");
-      $("join-error").textContent = "Could not reach that room. Check the code and make sure the host's tab is open.";
-    }
-  }, 12000);
+  if (!isReconnect) {
+    joinTimeout = setTimeout(() => {
+      if (!room) {
+        $("join-submit").disabled = false;
+        setConnection("Not connected");
+        $("join-error").textContent = "Could not reach that room. Check the code and make sure the host's tab is open.";
+      }
+    }, 12000);
+  }
 
   peer.on("open", (id) => {
     myPeerId = id;
@@ -373,43 +427,87 @@ function joinHostRoom(rawCode, guestName) {
       conn.send({
         type: "join-request",
         name: guestName,
-        playerId: crypto.randomUUID()
+        playerId: player?.id || crypto.randomUUID()
       });
     });
 
     conn.on("data", (msg) => handleClientMessage(msg));
 
     conn.on("close", () => {
+      if (intentionalLeave) return;
       if (!room) {
         clearTimeout(joinTimeout);
         $("join-submit").disabled = false;
         setConnection("Not connected");
         $("join-error").textContent = "Connection closed before joining the room.";
       } else {
-        setConnection("Disconnected");
-        toast("Disconnected from the room.");
+        setConnection("Reconnecting…");
       }
     });
 
     conn.on("error", () => {
+      if (intentionalLeave) return;
       clearTimeout(joinTimeout);
-      $("join-submit").disabled = false;
-      setConnection("Connection issue");
-      $("join-error").textContent = "Unable to connect to the host. Check the room code.";
+      if (!room) {
+        $("join-submit").disabled = false;
+        setConnection("Not connected");
+        $("join-error").textContent = "Unable to connect to the host. Check the room code.";
+      }
     });
   });
 
   peer.on("error", (err) => {
+    if (intentionalLeave) return;
     clearTimeout(joinTimeout);
-    $("join-submit").disabled = false;
-    setConnection("Not connected");
-    if (err.type === "peer-unavailable") {
-      $("join-error").textContent = "Room not found or the creator isn't online. Check the code and try again.";
-    } else {
-      $("join-error").textContent = `Connection error (${err.type || "network"}). Try again.`;
+    if (!room) {
+      $("join-submit").disabled = false;
+      setConnection("Not connected");
+      if (err.type === "peer-unavailable") {
+        $("join-error").textContent = "Room not found or the creator isn't online. Check the code and try again.";
+      } else {
+        $("join-error").textContent = `Connection error (${err.type || "network"}). Try again.`;
+      }
     }
   });
 }
+
+function joinHostRoom(rawCode, guestName) {
+  const targetCode = normalizeCode(rawCode);
+  if (!targetCode) {
+    $("join-submit").disabled = false;
+    $("join-error").textContent = "Enter a valid room code and your name.";
+    return;
+  }
+  intentionalLeave = false;
+  connectClientToHost(targetCode, guestName, false);
+}
+
+function recoverConnection() {
+  if (intentionalLeave || !room || !player) return;
+  if (isHost) {
+    const targetCode = room.code;
+    if (!peer || peer.destroyed) {
+      createHostRoom(player.name, targetCode);
+    } else if (peer.disconnected) {
+      try { peer.reconnect(); } catch {}
+    }
+  } else {
+    if (!peer || peer.destroyed) {
+      connectClientToHost(room.code, player.name, true);
+    } else if (peer.disconnected) {
+      try { peer.reconnect(); } catch {}
+    } else if (!hostConn || !hostConn.open) {
+      connectClientToHost(room.code, player.name, true);
+    }
+  }
+}
+
+setInterval(recoverConnection, 4000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    recoverConnection();
+  }
+});
 
 function tapRow() {
   if (!room || !player || tapLock) return;
@@ -463,6 +561,7 @@ async function shareRoom() {
 }
 
 function leaveRoom(silent = false) {
+  intentionalLeave = true;
   if (isHost) {
     const payload = { type: "room-closed" };
     Object.values(clientConns).forEach(conn => {
@@ -474,11 +573,12 @@ function leaveRoom(silent = false) {
     sendToHost({ type: "leave-room" });
   }
 
-  cleanupPeer();
+  cleanupPeer(true);
   clearSession();
   room = null;
   player = null;
   isHost = false;
+  lastSeenLaunchId = 0;
   setConnection("Not connected");
   if (location.search || location.hash) {
     history.replaceState({}, "", location.pathname);
@@ -529,13 +629,18 @@ $("join-form").addEventListener("submit", (e) => {
 
 $("share-room").addEventListener("click", shareRoom);
 $("leave-room").addEventListener("click", () => leaveRoom(false));
-$("open-rowing").addEventListener("click", () => { showScreen("rowing"); renderRoom(); });
+$("open-rowing").addEventListener("click", () => {
+  if (isHost) {
+    openSelectedGameAsHost("rowing");
+  } else {
+    showScreen("rowing");
+    renderRoom();
+  }
+});
 $("back-to-games").addEventListener("click", () => showScreen("games"));
 $("row-button").addEventListener("click", tapRow);
 $("reset-race").addEventListener("click", resetRace);
 
-// If opened via an invite link (?code=... or #code), go straight to the Join screen
-// with the room code pre-filled so the joiner only types their name and confirms.
 const inviteCode = getInviteCode();
 if (inviteCode) {
   $("join-code").value = inviteCode;
