@@ -1,14 +1,17 @@
 # Two2Play
 
-A two-player browser mini-game app built with HTML, CSS, JavaScript, and **PeerJS (WebRTC)** so two separate devices can connect and race in real time **with no database or backend server**.
+A modular, cozy two-player browser mini-game lounge built with HTML, CSS, ES Modules, **PeerJS (WebRTC)**, and **SweetAlert2** so two separate devices can connect and play side by side **without a database**.
 
-## How Two Devices Connect (No Database)
+## Project Structure
 
-1. **Creator becomes the host:** When Player A creates a room, Two2Play registers a PeerJS host ID (your room code) using Google STUN and public TURN ICE servers.
-2. **Joiner connects over WebRTC:** Player B opens the invite link (`?code=...`) or enters the room code on the **Join** screen, types their name, and taps **Join room**.
-3. **Automatic game launch & live sync:** When the room creator selects a game (such as **Rowing Race**), the joiner is automatically brought into that game screen, and rowing taps and race resets sync in real time.
-4. **Background recovery:** A periodic heartbeat and `visibilitychange` check help restore the peer connection if the host switches to a messaging app to share the invite link and returns to the browser.
+- `index.html` — App shell and shared lobby/join/home screens.
+- `styles.css` — Shared warm theme and mini-game layout styles.
+- `app.js` — Core room management, PeerJS networking, screen routing, and host-controlled SweetAlert2 winner modal.
+- `games/rowing.js` — Self-contained **Rowing Race** module (markup, controls, tap logic, and rendering).
+- `games/flappy.js` — Self-contained **Flappy Duo** module (dual side-by-side canvases, physics loop, controls, and rendering).
 
-## Running on GitHub Pages or Locally
+## Adding a New Mini-Game Later
 
-Host `index.html`, `styles.css`, and `app.js` over HTTPS or `http://localhost` (WebRTC peer connections require a normal HTTP/HTTPS origin rather than `file://`).
+1. Create a new module in `games/<game-id>.js` exporting `{ id, createInitialState, renderCard, mount, onAction, render, getOutcome, stop }`.
+2. Add `<section id="screen-<game-id>" class="screen"></section>` to `index.html`.
+3. Import and register it inside `GAME_MODULES` in `app.js`.

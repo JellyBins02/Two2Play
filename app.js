@@ -1,5 +1,13 @@
-// Two2Play - peer-to-peer room sync across two separate devices via PeerJS (WebRTC).
-// No database or backend server is required; the room creator acts as the host peer.
+// Two2Play - Core Room, Lobby & PeerJS (WebRTC) Sync Engine
+// Individual mini-games live in ./games/ and plug into this core via the GAME_MODULES registry.
+
+import { rowingGame } from "./games/rowing.js";
+import { flappyGame } from "./games/flappy.js";
+
+const GAME_MODULES = {
+  [rowingGame.id]: rowingGame,
+  [flappyGame.id]: flappyGame
+};
 
 const ICE_SERVERS = [
   { urls: "stun:stun.l.google.com:19302" },
@@ -16,7 +24,8 @@ const ICE_SERVERS = [
 ];
 
 const $ = (id) => document.getElementById(id);
-const screens = ["home", "name", "join", "games", "rowing"];
+const baseScreens = ["home", "name", "join", "games"];
+const allScreens = [...baseScreens, ...Object.keys(GAME_MODULES)];
 
 let room = null;
 let player = null;
@@ -27,13 +36,16 @@ let hostConn = null;
 let clientConns = {};
 let joinTimeout = null;
 let toastTimer = null;
-let tapLock = false;
 let lastSeenLaunchId = 0;
 let intentionalLeave = false;
+let announcedRoundKey = null;
 
 function showScreen(name) {
-  screens.forEach(s => $(`screen-${s}`).classList.toggle("active", s === name));
-  if (name === "games" || name === "rowing") {
+  allScreens.forEach(s => {
+    const el = $(`screen-${s}`);
+    if (el) el.classList.toggle("active", s === name);
+  });
+  if (name === "games" || GAME_MODULES[name]) {
     renderRoom();
   }
 }
@@ -67,8 +79,7 @@ function getInviteCode() {
   const params = new URLSearchParams(location.search);
   const fromQuery = normalizeCode(params.get("code"));
   if (fromQuery) return fromQuery;
-  const fromHash = normalizeCode(location.hash.replace(/^#/, ""));
-  return fromHash;
+  return normalizeCode(location.hash.replace(/^#/, ""));
 }
 
 function saveSession() {
@@ -88,9 +99,22 @@ function clearSession() {
   } catch {}
 }
 
+function stopAllGames() {
+  Object.values(GAME_MODULES).forEach(mod => {
+    if (typeof mod.stop === "function") mod.stop();
+  });
+}
+
+function closeWinnerModal() {
+  if (typeof Swal !== "undefined" && Swal.isVisible()) {
+    Swal.close();
+  }
+}
+
 function cleanupPeer(destroyPeer = true) {
   clearTimeout(joinTimeout);
   joinTimeout = null;
+  stopAllGames();
   if (hostConn) {
     try { hostConn.close(); } catch {}
     hostConn = null;
@@ -117,12 +141,81 @@ function broadcastRoom() {
     }
   });
   renderRoom();
+  checkWinnerPopup();
 }
 
-function sendToHost(payload) {
-  if (isHost || !hostConn || !hostConn.open) return false;
-  hostConn.send(payload);
-  return true;
+function sendGameAction(gameId, actionType, data = {}) {
+  if (!room || !player) return;
+  const mod = GAME_MODULES[gameId];
+  if (!mod) return;
+
+  if (isHost) {
+    const changed = mod.onAction({
+      room,
+      slot: player.slot,
+      actionType,
+      data,
+      broadcast: broadcastRoom
+    });
+    if (changed) broadcastRoom();
+  } else if (hostConn && hostConn.open) {
+    hostConn.send({
+      type: "game-action",
+      gameId,
+      actionType,
+      data
+    });
+  }
+}
+
+// Mount each game's HTML & event listeners into its dedicated <section>
+function initGameModules() {
+  const listEl = $("games-list");
+  const modules = Object.values(GAME_MODULES);
+  $("games-count").textContent = String(modules.length).padStart(2, "0");
+
+  listEl.innerHTML = modules.map(mod => mod.renderCard()).join("");
+
+  modules.forEach(mod => {
+    const cardBtn = listEl.querySelector(`[data-game="${mod.id}"]`);
+    if (cardBtn) {
+      cardBtn.addEventListener("click", () => {
+        if (isHost) {
+          openSelectedGameAsHost(mod.id);
+        } else {
+          toast("Only the room host can pick the game.");
+        }
+      });
+    }
+
+    const container = $(`screen-${mod.id}`);
+    if (container && typeof mod.mount === "function") {
+      mod.mount(container, {
+        sendAction: (actionType, data) => sendGameAction(mod.id, actionType, data),
+        onBackToLobby: () => {
+          if (isHost) {
+            returnRoomToHomeAsHost();
+          } else {
+            toast("Only the room host can switch games.");
+          }
+        },
+        getContext: () => ({ room, player, isHost })
+      });
+    }
+  });
+}
+
+function renderLobbyPermissions() {
+  const gameButtons = document.querySelectorAll(".game-card");
+  gameButtons.forEach(btn => {
+    btn.classList.toggle("guest-locked", !isHost);
+  });
+  const sub = $("lobby-subtitle");
+  if (sub) {
+    sub.textContent = isHost
+      ? "Tap a game below to start it on both devices."
+      : "Waiting for the room host to pick a game…";
+  }
 }
 
 function renderRoom() {
@@ -132,99 +225,147 @@ function renderRoom() {
   const b = room.players?.B;
 
   $("room-players").textContent = b
-    ? `${a?.name || "Player A"} and ${b.name} are in the room.`
-    : `Waiting for the other player… ${a?.name || "Player A"} is here.`;
+    ? `${a?.name || "Player A"} and ${b.name} are hanging out in the room.`
+    : `Waiting for your partner… ${a?.name || "Player A"} is here.`;
 
-  $("red-player-name").textContent = a?.name || "Player A";
-  $("blue-player-name").textContent = b?.name || "Player B";
+  renderLobbyPermissions();
 
-  const red = Number(room.game?.red || 0);
-  const blue = Number(room.game?.blue || 0);
-
-  $("red-progress").style.width = `${red}%`;
-  $("blue-progress").style.width = `${blue}%`;
-  $("red-boat").style.left = `calc(${Math.min(red, 100)}% - 7px)`;
-  $("blue-boat").style.left = `calc(${Math.min(blue, 100)}% - 7px)`;
-  $("red-percent").textContent = `${Math.round(red)}%`;
-  $("blue-percent").textContent = `${Math.round(blue)}%`;
-
-  const bothReady = !!a && !!b;
-  const finished = !!room.game?.winner;
-
-  $("race-message").textContent = finished
-    ? `${room.players[room.game.winner]?.name || "A player"} wins!`
-    : bothReady
-      ? "Both players are in. Start rowing!"
-      : "Waiting for both players…";
-
-  $("race-countdown").textContent = finished
-    ? "RACE FINISHED"
-    : bothReady
-      ? "RACE IS ON"
-      : "WAITING FOR PLAYER";
-
-  const mine = player?.slot === "A" ? "red" : "blue";
-  $("race-role").textContent = player
-    ? `${player.name.toUpperCase()} · ${mine.toUpperCase()} BOAT`
-    : "YOUR BOAT";
-
-  const button = $("row-button");
-  button.classList.toggle("blue", mine === "blue");
-  button.disabled = !bothReady || finished || !player;
-  button.textContent = finished ? "FINISH!" : bothReady ? "ROW!" : "WAITING…";
-
-  const resetBtn = $("reset-race");
-  resetBtn.disabled = !isHost;
-  resetBtn.title = isHost ? "" : "Only the room creator can start a new race";
-}
-
-function applyRowTap(slot) {
-  if (!isHost || !room) return;
-  if (room.game?.winner || !room.players?.A || !room.players?.B) return;
-  const key = slot === "A" ? "red" : "blue";
-  const nextVal = Math.min(100, Number(room.game[key] || 0) + 1.25);
-  room.game[key] = nextVal;
-  if (nextVal >= 100) {
-    room.game.winner = slot;
+  const selectedId = room.game?.selected;
+  if (selectedId && GAME_MODULES[selectedId]) {
+    GAME_MODULES[selectedId].render({ room, player, isHost });
   }
-  broadcastRoom();
 }
 
-function applyResetRace() {
-  if (!isHost || !room) return;
-  room.game = {
-    selected: "rowing",
-    launchId: room.game?.launchId || 1,
-    red: 0,
-    blue: 0,
-    winner: null
-  };
-  broadcastRoom();
+function getWinnerTitle(winnerSlot) {
+  if (winnerSlot === "TIE") return "It's a Tie!";
+  const winnerName = room?.players?.[winnerSlot]?.name || "A player";
+  return `${winnerName} Wins!`;
 }
 
-function openSelectedGameAsHost(gameName) {
-  if (!isHost || !room) return;
+function checkWinnerPopup() {
+  if (!room || !room.game?.selected) return;
+  const mod = GAME_MODULES[room.game.selected];
+  if (!mod) return;
+
+  const outcome = mod.getOutcome(room);
+  if (!outcome || !outcome.winner) {
+    announcedRoundKey = null;
+    closeWinnerModal();
+    return;
+  }
+
+  const roundKey = `${mod.id}-${room.game.launchId}-${room.game.round || 1}-${outcome.winner}`;
+  if (announcedRoundKey === roundKey) return;
+  announcedRoundKey = roundKey;
+
+  const title = getWinnerTitle(outcome.winner);
+  const subtitle = outcome.subtitle || "";
+
+  if (typeof Swal === "undefined") {
+    toast(title);
+    return;
+  }
+
+  if (isHost) {
+    Swal.fire({
+      title,
+      text: subtitle,
+      icon: outcome.winner === "TIE" ? "info" : "success",
+      showCancelButton: true,
+      confirmButtonText: "Play again",
+      cancelButtonText: "Back to home",
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      background: "#fffaf3",
+      color: "#2d2622",
+      confirmButtonColor: "#d96b52",
+      cancelButtonColor: "#7a8c82"
+    }).then((result) => {
+      if (!isHost || !room) return;
+      if (result.isConfirmed) {
+        restartCurrentGameAsHost();
+      } else if (result.dismiss === Swal.DismissReason.cancel) {
+        returnRoomToHomeAsHost();
+      }
+    });
+  } else {
+    Swal.fire({
+      title,
+      html: `<p style="margin:0 0 8px">${subtitle}</p><small style="color:#7d736b">Waiting for the room owner to play again or return home…</small>`,
+      icon: outcome.winner === "TIE" ? "info" : "success",
+      showConfirmButton: false,
+      showCancelButton: false,
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      background: "#fffaf3",
+      color: "#2d2622"
+    });
+  }
+}
+
+function openSelectedGameAsHost(gameId) {
+  const mod = GAME_MODULES[gameId];
+  if (!isHost || !room || !mod) return;
+
+  stopAllGames();
+  closeWinnerModal();
+  announcedRoundKey = null;
+
   const nextLaunchId = Number(room.game?.launchId || 0) + 1;
   room.game = {
-    selected: gameName,
+    selected: gameId,
     launchId: nextLaunchId,
-    red: Number(room.game?.red || 0),
-    blue: Number(room.game?.blue || 0),
-    winner: room.game?.winner || null
+    round: 1
   };
+  room[gameId] = mod.createInitialState();
+
   broadcastRoom();
-  if (gameName === "rowing") {
-    showScreen("rowing");
-  }
+  showScreen(gameId);
 }
 
-function syncClientToHostGame() {
+function restartCurrentGameAsHost() {
+  const selectedId = room?.game?.selected;
+  const mod = GAME_MODULES[selectedId];
+  if (!isHost || !room || !mod) return;
+
+  stopAllGames();
+  closeWinnerModal();
+  announcedRoundKey = null;
+
+  room.game.round = Number(room.game.round || 1) + 1;
+  room[selectedId] = mod.createInitialState();
+
+  broadcastRoom();
+  showScreen(selectedId);
+}
+
+function returnRoomToHomeAsHost() {
+  if (!isHost || !room) return;
+  stopAllGames();
+  closeWinnerModal();
+  announcedRoundKey = null;
+
+  room.game = {
+    selected: null,
+    launchId: Number(room.game?.launchId || 0) + 1,
+    round: 1
+  };
+  broadcastRoom();
+  showScreen("games");
+}
+
+function syncClientToHostScreen() {
   if (isHost || !room?.game) return;
   const launchId = Number(room.game.launchId || 0);
   if (launchId > 0 && launchId !== lastSeenLaunchId) {
     lastSeenLaunchId = launchId;
-    if (room.game.selected === "rowing") {
-      showScreen("rowing");
+    closeWinnerModal();
+    announcedRoundKey = null;
+    const selected = room.game.selected;
+    if (selected && GAME_MODULES[selected]) {
+      showScreen(selected);
+    } else {
+      showScreen("games");
     }
   }
 }
@@ -235,7 +376,7 @@ function handleHostMessage(conn, msg) {
   if (msg.type === "join-request") {
     const joinerName = String(msg.name || "").trim().slice(0, 18);
     if (!joinerName) {
-      conn.send({ type: "join-error", message: "Please enter a valid name." });
+      conn.send({ type: "join-error", message: "Please enter a valid nickname." });
       return;
     }
     if (room.players?.B && room.players.B.peerId !== conn.peer) {
@@ -256,14 +397,26 @@ function handleHostMessage(conn, msg) {
     return;
   }
 
-  if (msg.type === "row-tap") {
+  if (msg.type === "game-action") {
     const slot = room.players?.B?.peerId === conn.peer ? "B" : null;
-    if (slot) applyRowTap(slot);
+    const mod = GAME_MODULES[msg.gameId];
+    if (slot && mod && room.game?.selected === msg.gameId) {
+      const changed = mod.onAction({
+        room,
+        slot,
+        actionType: msg.actionType,
+        data: msg.data || {},
+        broadcast: broadcastRoom
+      });
+      if (changed) broadcastRoom();
+    }
     return;
   }
 
   if (msg.type === "leave-room") {
     if (room.players?.B?.peerId === conn.peer) {
+      stopAllGames();
+      closeWinnerModal();
       delete room.players.B;
       room.status = "waiting";
       delete clientConns[conn.peer];
@@ -285,11 +438,13 @@ function handleClientMessage(msg) {
     lastSeenLaunchId = Number(room?.game?.launchId || 0);
     saveSession();
     setConnection("Connected");
-    if (room?.game?.selected === "rowing" && lastSeenLaunchId > 0) {
-      showScreen("rowing");
+    const selected = room?.game?.selected;
+    if (selected && GAME_MODULES[selected] && lastSeenLaunchId > 0) {
+      showScreen(selected);
     } else {
       showScreen("games");
     }
+    checkWinnerPopup();
     return;
   }
 
@@ -304,12 +459,14 @@ function handleClientMessage(msg) {
   if (msg.type === "room-state") {
     room = msg.room;
     renderRoom();
-    syncClientToHostGame();
+    syncClientToHostScreen();
+    checkWinnerPopup();
     return;
   }
 
   if (msg.type === "room-closed") {
-    toast("The room creator closed this room.");
+    closeWinnerModal();
+    toast("The room owner closed this room.");
     leaveRoom(true);
   }
 }
@@ -321,7 +478,9 @@ function bindHostPeerEvents(targetPeer, hostName) {
     saveSession();
     setConnection("Room open");
     $("name-submit").disabled = false;
-    if (!$("screen-games").classList.contains("active") && !$("screen-rowing").classList.contains("active")) {
+    const activeRoomScreens = ["games", ...Object.keys(GAME_MODULES)];
+    const inActiveRoom = activeRoomScreens.some(s => $(`screen-${s}`)?.classList.contains("active"));
+    if (!inActiveRoom) {
       showScreen("games");
     } else {
       renderRoom();
@@ -333,9 +492,11 @@ function bindHostPeerEvents(targetPeer, hostName) {
     conn.on("close", () => {
       delete clientConns[conn.peer];
       if (room?.players?.B?.peerId === conn.peer) {
+        stopAllGames();
+        closeWinnerModal();
         delete room.players.B;
         room.status = "waiting";
-        toast("The other player disconnected.");
+        toast("Your partner disconnected.");
         broadcastRoom();
       }
     });
@@ -381,8 +542,11 @@ function createHostRoom(hostName, existingCode = null) {
       createdAt: Date.now(),
       status: "waiting",
       players: { A: { id: player.id, name: hostName } },
-      game: { selected: null, launchId: 0, red: 0, blue: 0, winner: null }
+      game: { selected: null, launchId: 0, round: 1 }
     };
+    Object.values(GAME_MODULES).forEach(mod => {
+      room[mod.id] = mod.createInitialState();
+    });
   } else {
     room.code = code;
   }
@@ -412,7 +576,7 @@ function connectClientToHost(targetCode, guestName, isReconnect = false) {
     joinTimeout = setTimeout(() => {
       if (!room) {
         $("join-submit").disabled = false;
-        setConnection("Not connected");
+        setConnection("Ready");
         $("join-error").textContent = "Could not reach that room. Check the code and make sure the host's tab is open.";
       }
     }, 12000);
@@ -438,7 +602,7 @@ function connectClientToHost(targetCode, guestName, isReconnect = false) {
       if (!room) {
         clearTimeout(joinTimeout);
         $("join-submit").disabled = false;
-        setConnection("Not connected");
+        setConnection("Ready");
         $("join-error").textContent = "Connection closed before joining the room.";
       } else {
         setConnection("Reconnecting…");
@@ -450,7 +614,7 @@ function connectClientToHost(targetCode, guestName, isReconnect = false) {
       clearTimeout(joinTimeout);
       if (!room) {
         $("join-submit").disabled = false;
-        setConnection("Not connected");
+        setConnection("Ready");
         $("join-error").textContent = "Unable to connect to the host. Check the room code.";
       }
     });
@@ -461,9 +625,9 @@ function connectClientToHost(targetCode, guestName, isReconnect = false) {
     clearTimeout(joinTimeout);
     if (!room) {
       $("join-submit").disabled = false;
-      setConnection("Not connected");
+      setConnection("Ready");
       if (err.type === "peer-unavailable") {
-        $("join-error").textContent = "Room not found or the creator isn't online. Check the code and try again.";
+        $("join-error").textContent = "Room not found or the host isn't online. Check the code and try again.";
       } else {
         $("join-error").textContent = `Connection error (${err.type || "network"}). Try again.`;
       }
@@ -475,7 +639,7 @@ function joinHostRoom(rawCode, guestName) {
   const targetCode = normalizeCode(rawCode);
   if (!targetCode) {
     $("join-submit").disabled = false;
-    $("join-error").textContent = "Enter a valid room code and your name.";
+    $("join-error").textContent = "Enter a valid room code and your nickname.";
     return;
   }
   intentionalLeave = false;
@@ -509,28 +673,6 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-function tapRow() {
-  if (!room || !player || tapLock) return;
-  if (room.game?.winner || !room.players?.A || !room.players?.B) return;
-  tapLock = true;
-  if (isHost) {
-    applyRowTap(player.slot);
-  } else {
-    sendToHost({ type: "row-tap" });
-  }
-  tapLock = false;
-}
-
-function resetRace() {
-  if (!room || !player) return;
-  if (!isHost) {
-    toast("Only the room creator can start a new race.");
-    return;
-  }
-  applyResetRace();
-  toast("A new race is ready!");
-}
-
 async function shareRoom() {
   if (!room) return;
   const url = new URL(location.href);
@@ -538,7 +680,7 @@ async function shareRoom() {
   url.hash = "";
   const shareData = {
     title: "Join my Two2Play room",
-    text: `Join my room on Two2Play. Room code: ${room.code.toUpperCase()}`,
+    text: `Come play with me on Two2Play! Room code: ${room.code.toUpperCase()}`,
     url: url.toString()
   };
   try {
@@ -562,6 +704,7 @@ async function shareRoom() {
 
 function leaveRoom(silent = false) {
   intentionalLeave = true;
+  closeWinnerModal();
   if (isHost) {
     const payload = { type: "room-closed" };
     Object.values(clientConns).forEach(conn => {
@@ -569,8 +712,8 @@ function leaveRoom(silent = false) {
         try { conn.send(payload); } catch {}
       }
     });
-  } else {
-    sendToHost({ type: "leave-room" });
+  } else if (hostConn && hostConn.open) {
+    try { hostConn.send({ type: "leave-room" }); } catch {}
   }
 
   cleanupPeer(true);
@@ -579,13 +722,17 @@ function leaveRoom(silent = false) {
   player = null;
   isHost = false;
   lastSeenLaunchId = 0;
-  setConnection("Not connected");
+  announcedRoundKey = null;
+  setConnection("Ready");
   if (location.search || location.hash) {
     history.replaceState({}, "", location.pathname);
   }
   showScreen("home");
   if (!silent) toast("Left the room.");
 }
+
+// Initialize modular games & core navigation listeners
+initGameModules();
 
 $("go-create").addEventListener("click", () => {
   $("name-eyebrow").textContent = "CREATE A ROOM";
@@ -620,7 +767,7 @@ $("join-form").addEventListener("submit", (e) => {
   const name = $("join-name").value.trim();
   $("join-error").textContent = "";
   if (!code || !name) {
-    $("join-error").textContent = "Enter the room code and your name.";
+    $("join-error").textContent = "Enter the room code and your nickname.";
     return;
   }
   $("join-submit").disabled = true;
@@ -629,17 +776,6 @@ $("join-form").addEventListener("submit", (e) => {
 
 $("share-room").addEventListener("click", shareRoom);
 $("leave-room").addEventListener("click", () => leaveRoom(false));
-$("open-rowing").addEventListener("click", () => {
-  if (isHost) {
-    openSelectedGameAsHost("rowing");
-  } else {
-    showScreen("rowing");
-    renderRoom();
-  }
-});
-$("back-to-games").addEventListener("click", () => showScreen("games"));
-$("row-button").addEventListener("click", tapRow);
-$("reset-race").addEventListener("click", resetRace);
 
 const inviteCode = getInviteCode();
 if (inviteCode) {
