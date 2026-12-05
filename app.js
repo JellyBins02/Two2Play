@@ -1,282 +1,548 @@
-// Two2Play - static frontend without external database dependencies.
-// Uses in-memory state + localStorage/BroadcastChannel so two tabs/windows on the same browser can play together,
-// or can be used as a pure local UI prototype without any backend configuration.
+// Two2Play - peer-to-peer room sync across two separate devices via PeerJS (WebRTC).
+// No database or backend server is required; the room creator acts as the host peer.
+
+const ICE_SERVERS = [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun1.l.google.com:19302" },
+  {
+    urls: [
+      "turn:openrelay.metered.ca:80",
+      "turn:openrelay.metered.ca:443",
+      "turn:openrelay.metered.ca:443?transport=tcp"
+    ],
+    username: "openrelayproject",
+    credential: "openrelayproject"
+  }
+];
 
 const $ = (id) => document.getElementById(id);
 const screens = ["home", "name", "join", "games", "rowing"];
-let room = null, player = null, flow = "create";
-let toastTimer = null, tapLock = false;
 
-const STORAGE_PREFIX = "two2play-room-";
-const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("two2play-sync") : null;
+let room = null;
+let player = null;
+let isHost = false;
+let peer = null;
+let myPeerId = null;
+let hostConn = null;
+let clientConns = {};
+let joinTimeout = null;
+let toastTimer = null;
+let tapLock = false;
 
 function showScreen(name) {
   screens.forEach(s => $(`screen-${s}`).classList.toggle("active", s === name));
+  if (name === "games" || name === "rowing") {
+    renderRoom();
+  }
 }
+
 function toast(message) {
   const el = $("toast");
   el.textContent = message;
   el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
-}
-function setConnection(text) { $("connection-status").textContent = text; }
-function makeCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let result = "";
-  for (let i = 0; i < 6; i++) result += chars[Math.floor(Math.random() * chars.length)];
-  return result;
-}
-function getInviteCode() {
-  return new URLSearchParams(location.search).get("code")?.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "";
-}
-function getStoredRoom(code) {
-  try {
-    return JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}${code}`) || "null");
-  } catch {
-    return null;
-  }
-}
-function setStoredRoom(roomData) {
-  if (!roomData) return;
-  localStorage.setItem(`${STORAGE_PREFIX}${roomData.code}`, JSON.stringify(roomData));
-  if (channel) channel.postMessage({ type: "room-update", code: roomData.code, room: roomData });
-}
-function removeStoredRoom(code) {
-  localStorage.removeItem(`${STORAGE_PREFIX}${code}`);
-  if (channel) channel.postMessage({ type: "room-closed", code });
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
 }
 
-function handleRoomSync(updatedRoom) {
-  if (!room || !updatedRoom || updatedRoom.code !== room.code) return;
-  if (updatedRoom.status === "closed") {
-    toast("This room is no longer available.");
-    clearSession();
-    showScreen("home");
-    return;
+function setConnection(text) {
+  $("connection-status").textContent = text;
+}
+
+function makeRoomCode() {
+  const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  let result = "t2";
+  for (let i = 0; i < 6; i++) {
+    result += chars[Math.floor(Math.random() * chars.length)];
   }
-  room = updatedRoom;
+  return result;
+}
+
+function normalizeCode(raw) {
+  return String(raw || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
+}
+
+function getInviteCode() {
+  const params = new URLSearchParams(location.search);
+  const fromQuery = normalizeCode(params.get("code"));
+  if (fromQuery) return fromQuery;
+  const fromHash = normalizeCode(location.hash.replace(/^#/, ""));
+  return fromHash;
+}
+
+function saveSession() {
+  if (!room || !player) return;
+  try {
+    sessionStorage.setItem("two2play-session", JSON.stringify({
+      code: room.code,
+      isHost,
+      player
+    }));
+  } catch {}
+}
+
+function clearSession() {
+  try {
+    sessionStorage.removeItem("two2play-session");
+  } catch {}
+}
+
+function cleanupPeer() {
+  clearTimeout(joinTimeout);
+  joinTimeout = null;
+  if (hostConn) {
+    try { hostConn.close(); } catch {}
+    hostConn = null;
+  }
+  Object.values(clientConns).forEach(conn => {
+    try { conn.close(); } catch {}
+  });
+  clientConns = {};
+  if (peer) {
+    try { peer.destroy(); } catch {}
+    peer = null;
+  }
+  myPeerId = null;
+}
+
+function broadcastRoom() {
+  if (!isHost || !room) return;
+  const payload = { type: "room-state", room };
+  Object.values(clientConns).forEach(conn => {
+    if (conn && conn.open) {
+      conn.send(payload);
+    }
+  });
   renderRoom();
 }
 
-if (channel) {
-  channel.onmessage = (event) => {
-    const msg = event.data;
-    if (!msg || !room || msg.code !== room.code) return;
-    if (msg.type === "room-closed") {
-      toast("This room is no longer available.");
-      clearSession();
-      showScreen("home");
-    } else if (msg.type === "room-update") {
-      handleRoomSync(msg.room);
-    }
-  };
+function sendToHost(payload) {
+  if (isHost || !hostConn || !hostConn.open) return false;
+  hostConn.send(payload);
+  return true;
 }
 
-window.addEventListener("storage", (event) => {
-  if (!room || event.key !== `${STORAGE_PREFIX}${room.code}`) return;
-  if (!event.newValue) {
-    toast("This room is no longer available.");
-    clearSession();
-    showScreen("home");
-    return;
-  }
-  try {
-    handleRoomSync(JSON.parse(event.newValue));
-  } catch {}
-});
-
-function saveSession() {
-  sessionStorage.setItem("two2play-session", JSON.stringify({ code: room.code, player }));
-}
-function clearSession() {
-  sessionStorage.removeItem("two2play-session");
-  room = null;
-  player = null;
-}
 function renderRoom() {
   if (!room) return;
-  $("visible-room-code").textContent = room.code;
-  const a = room.players?.A, b = room.players?.B;
-  $("room-players").textContent = b ? `${a?.name || "Player A"} and ${b.name} are in the room.` : `Waiting for the other player… ${a?.name || "Player A"} is here.`;
+  $("visible-room-code").textContent = room.code.toUpperCase();
+  const a = room.players?.A;
+  const b = room.players?.B;
+
+  $("room-players").textContent = b
+    ? `${a?.name || "Player A"} and ${b.name} are in the room.`
+    : `Waiting for the other player… ${a?.name || "Player A"} is here.`;
+
   $("red-player-name").textContent = a?.name || "Player A";
   $("blue-player-name").textContent = b?.name || "Player B";
-  const red = Number(room.game?.red || 0), blue = Number(room.game?.blue || 0);
+
+  const red = Number(room.game?.red || 0);
+  const blue = Number(room.game?.blue || 0);
+
   $("red-progress").style.width = `${red}%`;
   $("blue-progress").style.width = `${blue}%`;
   $("red-boat").style.left = `calc(${Math.min(red, 100)}% - 7px)`;
   $("blue-boat").style.left = `calc(${Math.min(blue, 100)}% - 7px)`;
   $("red-percent").textContent = `${Math.round(red)}%`;
   $("blue-percent").textContent = `${Math.round(blue)}%`;
+
   const bothReady = !!a && !!b;
   const finished = !!room.game?.winner;
-  $("race-message").textContent = finished ? `${room.players[room.game.winner]?.name || "A player"} wins!` : bothReady ? "Both players are in. Start rowing!" : "Waiting for both players…";
-  $("race-countdown").textContent = finished ? "RACE FINISHED" : bothReady ? "RACE IS ON" : "WAITING FOR PLAYER";
+
+  $("race-message").textContent = finished
+    ? `${room.players[room.game.winner]?.name || "A player"} wins!`
+    : bothReady
+      ? "Both players are in. Start rowing!"
+      : "Waiting for both players…";
+
+  $("race-countdown").textContent = finished
+    ? "RACE FINISHED"
+    : bothReady
+      ? "RACE IS ON"
+      : "WAITING FOR PLAYER";
+
   const mine = player?.slot === "A" ? "red" : "blue";
-  $("race-role").textContent = player ? `${player.name.toUpperCase()} · ${mine.toUpperCase()} BOAT` : "YOUR BOAT";
+  $("race-role").textContent = player
+    ? `${player.name.toUpperCase()} · ${mine.toUpperCase()} BOAT`
+    : "YOUR BOAT";
+
   const button = $("row-button");
   button.classList.toggle("blue", mine === "blue");
   button.disabled = !bothReady || finished || !player;
   button.textContent = finished ? "FINISH!" : bothReady ? "ROW!" : "WAITING…";
+
+  const resetBtn = $("reset-race");
+  resetBtn.disabled = !isHost;
+  resetBtn.title = isHost ? "" : "Only the room creator can start a new race";
 }
 
-function createRoom(name) {
-  const slot = "A", code = makeCode();
-  player = { slot, name, id: crypto.randomUUID() };
+function applyRowTap(slot) {
+  if (!isHost || !room) return;
+  if (room.game?.winner || !room.players?.A || !room.players?.B) return;
+  const key = slot === "A" ? "red" : "blue";
+  const nextVal = Math.min(100, Number(room.game[key] || 0) + 1.25);
+  room.game[key] = nextVal;
+  if (nextVal >= 100) {
+    room.game.winner = slot;
+  }
+  broadcastRoom();
+}
+
+function applyResetRace() {
+  if (!isHost || !room) return;
+  room.game = {
+    selected: "rowing",
+    red: 0,
+    blue: 0,
+    winner: null
+  };
+  broadcastRoom();
+}
+
+function handleHostMessage(conn, msg) {
+  if (!isHost || !room || !msg) return;
+
+  if (msg.type === "join-request") {
+    const joinerName = String(msg.name || "").trim().slice(0, 18);
+    if (!joinerName) {
+      conn.send({ type: "join-error", message: "Please enter a valid name." });
+      return;
+    }
+    if (room.players?.B && room.players.B.peerId !== conn.peer) {
+      conn.send({ type: "join-error", message: "This room already has two players." });
+      return;
+    }
+    const joinerId = msg.playerId || crypto.randomUUID();
+    room.players.B = { id: joinerId, name: joinerName, peerId: conn.peer };
+    room.status = "playing";
+    clientConns[conn.peer] = conn;
+    conn.send({
+      type: "join-accepted",
+      player: { slot: "B", name: joinerName, id: joinerId },
+      room
+    });
+    toast(`${joinerName} joined the room!`);
+    broadcastRoom();
+    return;
+  }
+
+  if (msg.type === "row-tap") {
+    const slot = room.players?.B?.peerId === conn.peer ? "B" : null;
+    if (slot) applyRowTap(slot);
+    return;
+  }
+
+  if (msg.type === "leave-room") {
+    if (room.players?.B?.peerId === conn.peer) {
+      delete room.players.B;
+      room.status = "waiting";
+      delete clientConns[conn.peer];
+      toast("The other player left the room.");
+      broadcastRoom();
+    }
+  }
+}
+
+function handleClientMessage(msg) {
+  if (!msg) return;
+
+  if (msg.type === "join-accepted") {
+    clearTimeout(joinTimeout);
+    joinTimeout = null;
+    $("join-submit").disabled = false;
+    player = msg.player;
+    room = msg.room;
+    saveSession();
+    setConnection("Connected");
+    showScreen("games");
+    return;
+  }
+
+  if (msg.type === "join-error") {
+    clearTimeout(joinTimeout);
+    joinTimeout = null;
+    $("join-submit").disabled = false;
+    $("join-error").textContent = msg.message || "Could not join room.";
+    return;
+  }
+
+  if (msg.type === "room-state") {
+    room = msg.room;
+    renderRoom();
+    return;
+  }
+
+  if (msg.type === "room-closed") {
+    toast("The room creator closed this room.");
+    leaveRoom(true);
+  }
+}
+
+function createHostRoom(hostName) {
+  if (typeof Peer === "undefined") {
+    toast("Peer connection library failed to load. Check your internet connection.");
+    $("name-submit").disabled = false;
+    return;
+  }
+
+  cleanupPeer();
+  isHost = true;
+  const code = makeRoomCode();
+  player = { slot: "A", name: hostName, id: crypto.randomUUID() };
   room = {
     code,
     createdAt: Date.now(),
     status: "waiting",
-    players: { A: { id: player.id, name } },
+    players: { A: { id: player.id, name: hostName } },
     game: { selected: "rowing", red: 0, blue: 0, winner: null }
   };
-  setStoredRoom(room);
-  saveSession();
-  setConnection("Local room ready");
-  showScreen("games");
+
+  setConnection("Creating room…");
+  peer = new Peer(code, { config: { iceServers: ICE_SERVERS } });
+
+  peer.on("open", (id) => {
+    myPeerId = id;
+    room.code = id;
+    saveSession();
+    setConnection("Room open");
+    $("name-submit").disabled = false;
+    showScreen("games");
+  });
+
+  peer.on("connection", (conn) => {
+    conn.on("data", (msg) => handleHostMessage(conn, msg));
+    conn.on("close", () => {
+      delete clientConns[conn.peer];
+      if (room?.players?.B?.peerId === conn.peer) {
+        delete room.players.B;
+        room.status = "waiting";
+        toast("The other player disconnected.");
+        broadcastRoom();
+      }
+    });
+    conn.on("error", () => {
+      delete clientConns[conn.peer];
+    });
+  });
+
+  peer.on("error", (err) => {
+    $("name-submit").disabled = false;
+    if (err.type === "unavailable-id") {
+      toast("Room code collision—retrying…");
+      createHostRoom(hostName);
+      return;
+    }
+    setConnection("Connection issue");
+    toast(`Couldn't open room: ${err.type || err.message || "network error"}`);
+  });
 }
 
-function joinRoom(code, name) {
-  const data = getStoredRoom(code);
-  if (!data) {
-    $("join-error").textContent = "Room not found in this browser. Open another tab on this device or check the code.";
+function joinHostRoom(rawCode, guestName) {
+  if (typeof Peer === "undefined") {
+    $("join-submit").disabled = false;
+    $("join-error").textContent = "Peer connection library failed to load.";
     return;
   }
-  if (data.players?.B) {
-    $("join-error").textContent = "This room already has two players.";
+
+  const targetCode = normalizeCode(rawCode);
+  if (!targetCode) {
+    $("join-submit").disabled = false;
+    $("join-error").textContent = "Enter a valid room code and your name.";
     return;
   }
-  if (data.status === "closed") {
-    $("join-error").textContent = "This room is no longer active.";
-    return;
-  }
-  player = { slot: "B", name, id: crypto.randomUUID() };
-  data.players.B = { id: player.id, name };
-  data.status = "playing";
-  room = data;
-  setStoredRoom(room);
-  saveSession();
-  setConnection("Local room ready");
-  showScreen("games");
+
+  cleanupPeer();
+  isHost = false;
+  $("join-error").textContent = "";
+  setConnection("Connecting…");
+
+  peer = new Peer(undefined, { config: { iceServers: ICE_SERVERS } });
+
+  joinTimeout = setTimeout(() => {
+    if (!room) {
+      $("join-submit").disabled = false;
+      setConnection("Not connected");
+      $("join-error").textContent = "Could not reach that room. Check the code and make sure the host's tab is open.";
+    }
+  }, 12000);
+
+  peer.on("open", (id) => {
+    myPeerId = id;
+    const conn = peer.connect(targetCode, { reliable: true });
+    hostConn = conn;
+
+    conn.on("open", () => {
+      conn.send({
+        type: "join-request",
+        name: guestName,
+        playerId: crypto.randomUUID()
+      });
+    });
+
+    conn.on("data", (msg) => handleClientMessage(msg));
+
+    conn.on("close", () => {
+      if (!room) {
+        clearTimeout(joinTimeout);
+        $("join-submit").disabled = false;
+        setConnection("Not connected");
+        $("join-error").textContent = "Connection closed before joining the room.";
+      } else {
+        setConnection("Disconnected");
+        toast("Disconnected from the room.");
+      }
+    });
+
+    conn.on("error", () => {
+      clearTimeout(joinTimeout);
+      $("join-submit").disabled = false;
+      setConnection("Connection issue");
+      $("join-error").textContent = "Unable to connect to the host. Check the room code.";
+    });
+  });
+
+  peer.on("error", (err) => {
+    clearTimeout(joinTimeout);
+    $("join-submit").disabled = false;
+    setConnection("Not connected");
+    if (err.type === "peer-unavailable") {
+      $("join-error").textContent = "Room not found or the creator isn't online. Check the code and try again.";
+    } else {
+      $("join-error").textContent = `Connection error (${err.type || "network"}). Try again.`;
+    }
+  });
 }
 
 function tapRow() {
   if (!room || !player || tapLock) return;
-  const latest = getStoredRoom(room.code) || room;
-  if (latest.game?.winner || !latest.players?.A || !latest.players?.B) return;
+  if (room.game?.winner || !room.players?.A || !room.players?.B) return;
   tapLock = true;
-  const key = player.slot === "A" ? "red" : "blue";
-  const nextVal = Math.min(100, Number(latest.game[key] || 0) + 1.25);
-  latest.game[key] = nextVal;
-  if (nextVal >= 100) {
-    latest.game.winner = player.slot;
+  if (isHost) {
+    applyRowTap(player.slot);
+  } else {
+    sendToHost({ type: "row-tap" });
   }
-  room = latest;
-  setStoredRoom(room);
-  renderRoom();
   tapLock = false;
 }
 
 function resetRace() {
-  if (!room || !player || player.slot !== "A") {
-    toast("Only the room creator can reset the race.");
+  if (!room || !player) return;
+  if (!isHost) {
+    toast("Only the room creator can start a new race.");
     return;
   }
-  const latest = getStoredRoom(room.code) || room;
-  latest.game = { selected: "rowing", red: 0, blue: 0, winner: null };
-  room = latest;
-  setStoredRoom(room);
-  renderRoom();
+  applyResetRace();
   toast("A new race is ready!");
 }
 
 async function shareRoom() {
   if (!room) return;
   const url = new URL(location.href);
-  url.search = `?code=${room.code}`;
+  url.search = `?code=${encodeURIComponent(room.code)}`;
   url.hash = "";
-  const shareData = { title: "Join my Two2Play room", text: `Join my room on Two2Play. Room code: ${room.code}`, url: url.toString() };
+  const shareData = {
+    title: "Join my Two2Play room",
+    text: `Join my room on Two2Play. Room code: ${room.code.toUpperCase()}`,
+    url: url.toString()
+  };
   try {
-    if (navigator.share) await navigator.share(shareData);
-    else {
+    if (navigator.share) {
+      await navigator.share(shareData);
+    } else {
       await navigator.clipboard.writeText(`${shareData.text}\n${shareData.url}`);
-      toast("Room invitation copied!");
+      toast("Room invite link copied!");
     }
   } catch (e) {
     if (e.name !== "AbortError") {
-      try { await navigator.clipboard.writeText(`${shareData.text}\n${shareData.url}`); toast("Invitation copied to clipboard."); }
-      catch { toast(`Room code: ${room.code}`); }
+      try {
+        await navigator.clipboard.writeText(`${shareData.text}\n${shareData.url}`);
+        toast("Invite link copied to clipboard.");
+      } catch {
+        toast(`Room code: ${room.code.toUpperCase()}`);
+      }
     }
   }
 }
 
-function leaveRoom() {
-  if (room && player?.slot === "A") {
-    removeStoredRoom(room.code);
-  } else if (room && player?.slot === "B") {
-    const latest = getStoredRoom(room.code);
-    if (latest) {
-      delete latest.players.B;
-      latest.status = "waiting";
-      setStoredRoom(latest);
-    }
+function leaveRoom(silent = false) {
+  if (isHost) {
+    const payload = { type: "room-closed" };
+    Object.values(clientConns).forEach(conn => {
+      if (conn && conn.open) {
+        try { conn.send(payload); } catch {}
+      }
+    });
+  } else {
+    sendToHost({ type: "leave-room" });
   }
+
+  cleanupPeer();
   clearSession();
-  setConnection("Local mode");
-  history.replaceState({}, "", location.pathname);
+  room = null;
+  player = null;
+  isHost = false;
+  setConnection("Not connected");
+  if (location.search || location.hash) {
+    history.replaceState({}, "", location.pathname);
+  }
   showScreen("home");
+  if (!silent) toast("Left the room.");
 }
 
-$("go-create").addEventListener("click", () => { flow = "create"; $("name-eyebrow").textContent = "CREATE A ROOM"; $("name-heading").textContent = "What should we call you?"; $("player-name").value = ""; showScreen("name"); });
-$("go-join").addEventListener("click", () => { $("join-code").value = getInviteCode(); $("join-name").value = ""; $("join-error").textContent = ""; showScreen("join"); });
-document.querySelectorAll("[data-back]").forEach(b => b.addEventListener("click", () => showScreen(b.dataset.back)));
-$("name-form").addEventListener("submit", e => {
+$("go-create").addEventListener("click", () => {
+  $("name-eyebrow").textContent = "CREATE A ROOM";
+  $("name-heading").textContent = "What should we call you?";
+  $("name-error").textContent = "";
+  $("player-name").value = "";
+  showScreen("name");
+});
+
+$("go-join").addEventListener("click", () => {
+  $("join-code").value = getInviteCode();
+  $("join-name").value = "";
+  $("join-error").textContent = "";
+  showScreen("join");
+});
+
+document.querySelectorAll("[data-back]").forEach(btn => {
+  btn.addEventListener("click", () => showScreen(btn.dataset.back));
+});
+
+$("name-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const name = $("player-name").value.trim();
   if (!name) return;
   $("name-submit").disabled = true;
-  createRoom(name);
-  $("name-submit").disabled = false;
+  createHostRoom(name);
 });
-$("join-form").addEventListener("submit", e => {
+
+$("join-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const code = $("join-code").value.trim().toUpperCase();
+  const code = normalizeCode($("join-code").value);
   const name = $("join-name").value.trim();
   $("join-error").textContent = "";
-  if (code.length !== 6 || !name) { $("join-error").textContent = "Enter a valid 6-character room code and your name."; return; }
-  joinRoom(code, name);
+  if (!code || !name) {
+    $("join-error").textContent = "Enter the room code and your name.";
+    return;
+  }
+  $("join-submit").disabled = true;
+  joinHostRoom(code, name);
 });
+
 $("share-room").addEventListener("click", shareRoom);
-$("leave-room").addEventListener("click", leaveRoom);
+$("leave-room").addEventListener("click", () => leaveRoom(false));
 $("open-rowing").addEventListener("click", () => { showScreen("rowing"); renderRoom(); });
 $("back-to-games").addEventListener("click", () => showScreen("games"));
 $("row-button").addEventListener("click", tapRow);
 $("reset-race").addEventListener("click", resetRace);
 
-setConnection("Local mode");
-
-// Invitation links open the Join Room screen with the room code already filled in.
+// If opened via an invite link (?code=... or #code), go straight to the Join screen
+// with the room code pre-filled so the joiner only types their name and confirms.
 const inviteCode = getInviteCode();
 if (inviteCode) {
   $("join-code").value = inviteCode;
+  $("join-name").value = "";
+  $("join-error").textContent = "";
   showScreen("join");
+  setTimeout(() => $("join-name").focus(), 50);
 } else {
   showScreen("home");
 }
-
-// Restore this browser tab's room session after refreshing.
-try {
-  const saved = JSON.parse(sessionStorage.getItem("two2play-session") || "null");
-  if (saved?.code && saved?.player && !inviteCode) {
-    const existing = getStoredRoom(saved.code);
-    if (existing && existing.status !== "closed") {
-      room = existing;
-      player = saved.player;
-      setConnection("Local room ready");
-      showScreen("games");
-      renderRoom();
-    } else {
-      clearSession();
-    }
-  }
-} catch {}

@@ -11,7 +11,7 @@
   <main id="app" class="app-shell">
     <header class="topbar">
       <a class="brand" href="./" aria-label="Two2Play home"><span class="brand-mark">↗</span> Two2Play</a>
-      <span id="connection-status" class="connection-status">Local mode</span>
+      <span id="connection-status" class="connection-status">Not connected</span>
     </header>
 
     <section id="screen-home" class="screen active">
@@ -52,13 +52,13 @@
       <div class="form-panel">
         <div class="eyebrow">JOIN A ROOM</div>
         <h2>You've got an invite.</h2>
-        <p class="muted">Enter the room code and choose your player name.</p>
+        <p class="muted">Confirm the room code, enter your name, and tap join.</p>
         <form id="join-form">
           <label for="join-code">Room code</label>
-          <input id="join-code" maxlength="6" autocapitalize="characters" placeholder="ABC123" required>
+          <input id="join-code" maxlength="12" autocapitalize="none" autocomplete="off" placeholder="e.g. t2p9x4a" required>
           <label for="join-name">Your name</label>
           <input id="join-name" maxlength="18" autocomplete="nickname" placeholder="What should we call you?" required>
-          <button class="button button-primary button-large" type="submit">Join room <span>→</span></button>
+          <button id="join-submit" class="button button-primary button-large" type="submit">Join room <span>→</span></button>
           <p id="join-error" class="error-message" role="alert"></p>
         </form>
       </div>
@@ -126,6 +126,7 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
