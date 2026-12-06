@@ -1,9 +1,10 @@
 // Two2Play - Core Room, Lobby & PeerJS (WebRTC) Sync Engine
-// Individual mini-games live in ./games/ and plug into this core via the GAME_MODULES registry.
+// Mini-games live in ./games/ and the Music Room lives in ./music.js.
 
 import { rowingGame } from "./games/rowing.js";
 import { flappyGame } from "./games/flappy.js";
 import { kitchenGame } from "./games/kitchen.js";
+import { musicRoom } from "./music.js";
 
 const GAME_MODULES = {
   [rowingGame.id]: rowingGame,
@@ -170,6 +171,36 @@ function sendGameAction(gameId, actionType, data = {}) {
   }
 }
 
+function sendMusicAction(actionType, data = {}) {
+  if (!room || !player) return;
+  if (isHost) {
+    const changed = musicRoom.onAction({
+      room,
+      slot: player.slot,
+      actionType,
+      data,
+      toast
+    });
+    if (changed) broadcastRoom();
+  } else if (hostConn && hostConn.open) {
+    hostConn.send({
+      type: "music-action",
+      actionType,
+      data
+    });
+  }
+}
+
+function initMusicRoom() {
+  const mountEl = $("music-room-mount");
+  if (!mountEl) return;
+  musicRoom.mount(mountEl, {
+    sendAction: (actionType, data) => sendMusicAction(actionType, data),
+    getContext: () => ({ room, player, isHost }),
+    toast
+  });
+}
+
 // Mount each game's HTML & event listeners into its dedicated <section>
 function initGameModules() {
   const listEl = $("games-list");
@@ -231,6 +262,7 @@ function renderRoom() {
     : `Waiting for your partner… ${a?.name || "Player A"} is here.`;
 
   renderLobbyPermissions();
+  musicRoom.render({ room, player, isHost });
 
   const selectedId = room.game?.selected;
   if (selectedId && GAME_MODULES[selectedId]) {
@@ -426,11 +458,29 @@ function handleHostMessage(conn, msg) {
     return;
   }
 
+  if (msg.type === "music-action") {
+    const slot = room.players?.B?.peerId === conn.peer ? "B" : null;
+    if (slot) {
+      const changed = musicRoom.onAction({
+        room,
+        slot,
+        actionType: msg.actionType,
+        data: msg.data || {},
+        toast
+      });
+      if (changed) broadcastRoom();
+    }
+    return;
+  }
+
   if (msg.type === "leave-room") {
     if (room.players?.B?.peerId === conn.peer) {
       stopAllGames();
       closeWinnerModal();
       delete room.players.B;
+      if (room.music?.accounts) {
+        room.music.accounts.B = { youtubePaid: false, spotifyPaid: false };
+      }
       room.status = "waiting";
       delete clientConns[conn.peer];
       toast("The other player left the room.");
@@ -480,7 +530,7 @@ function handleClientMessage(msg) {
   if (msg.type === "room-closed") {
     closeWinnerModal();
     toast("The room owner closed this room.");
-    leaveRoom(true);
+    executeLeaveRoom(true);
   }
 }
 
@@ -508,6 +558,9 @@ function bindHostPeerEvents(targetPeer, hostName) {
         stopAllGames();
         closeWinnerModal();
         delete room.players.B;
+        if (room.music?.accounts) {
+          room.music.accounts.B = { youtubePaid: false, spotifyPaid: false };
+        }
         room.status = "waiting";
         toast("Your partner disconnected.");
         broadcastRoom();
@@ -555,7 +608,8 @@ function createHostRoom(hostName, existingCode = null) {
       createdAt: Date.now(),
       status: "waiting",
       players: { A: { id: player.id, name: hostName } },
-      game: { selected: null, launchId: 0, round: 1 }
+      game: { selected: null, launchId: 0, round: 1 },
+      music: musicRoom.createInitialState()
     };
     Object.values(GAME_MODULES).forEach(mod => {
       room[mod.id] = mod.createInitialState();
@@ -686,6 +740,16 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+// Warn on browser tab/window close if either user has active paid account flags in the room
+window.addEventListener("beforeunload", (e) => {
+  if (intentionalLeave || !room || !player) return;
+  const activeAccounts = musicRoom.getLoggedInPlatforms(room, player.slot, isHost);
+  if (activeAccounts.length > 0) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+
 async function shareRoom() {
   if (!room) return;
   const url = new URL(location.href);
@@ -715,9 +779,66 @@ async function shareRoom() {
   }
 }
 
-function leaveRoom(silent = false) {
+// Check if any user has logged-in paid accounts marked in the Music Room before closing/leaving
+async function requestLeaveRoom() {
+  if (!room || !player) {
+    executeLeaveRoom(false);
+    return;
+  }
+
+  const activeAccounts = musicRoom.getLoggedInPlatforms(room, player.slot, isHost);
+  if (activeAccounts.length === 0 || typeof Swal === "undefined") {
+    executeLeaveRoom(false);
+    return;
+  }
+
+  const listHtml = activeAccounts.map(item => `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin:6px 0;background:#f3eadf;border-radius:12px;font-size:13px;">
+      <span><strong>${item.owner}</strong> · ${item.platform}</span>
+      <a href="${item.logoutUrl}" target="_blank" rel="noopener noreferrer" style="color:#bf5740;font-weight:700;text-decoration:underline;">Log out ↗</a>
+    </div>
+  `).join("");
+
+  const result = await Swal.fire({
+    title: "Log out before closing?",
+    html: `
+      <p style="margin:0 0 10px;font-size:14px;color:#5c524b;">
+        The following music accounts are marked as signed in for this room. Please log out first to avoid leaving any session active:
+      </p>
+      ${listHtml}
+      <label style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:14px;font-size:13px;font-weight:700;color:#2d2622;cursor:pointer;">
+        <input type="checkbox" id="swal-logout-confirm" style="width:16px;height:16px;margin:0;">
+        <span>I have logged out of my account(s)</span>
+      </label>
+    `,
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonText: "Confirm & Leave Room",
+    cancelButtonText: "Stay in Room",
+    background: "#fffaf3",
+    color: "#2d2622",
+    confirmButtonColor: "#d96b52",
+    cancelButtonColor: "#7a8c82",
+    preConfirm: () => {
+      const checked = document.getElementById("swal-logout-confirm")?.checked;
+      if (!checked) {
+        Swal.showValidationMessage("Please log out and check the confirmation box first.");
+        return false;
+      }
+      return true;
+    }
+  });
+
+  if (result.isConfirmed) {
+    executeLeaveRoom(false);
+  }
+}
+
+function executeLeaveRoom(silent = false) {
   intentionalLeave = true;
   closeWinnerModal();
+  musicRoom.cleanup();
+
   if (isHost) {
     const payload = { type: "room-closed" };
     Object.values(clientConns).forEach(conn => {
@@ -741,10 +862,11 @@ function leaveRoom(silent = false) {
     history.replaceState({}, "", location.pathname);
   }
   showScreen("home");
-  if (!silent) toast("Left the room.");
+  if (!silent) toast("Room closed & session cleared.");
 }
 
-// Initialize modular games & core navigation listeners
+// Initialize Music Room, modular games & core navigation listeners
+initMusicRoom();
 initGameModules();
 
 $("go-create").addEventListener("click", () => {
@@ -788,7 +910,7 @@ $("join-form").addEventListener("submit", (e) => {
 });
 
 $("share-room").addEventListener("click", shareRoom);
-$("leave-room").addEventListener("click", () => leaveRoom(false));
+$("leave-room").addEventListener("click", requestLeaveRoom);
 
 const inviteCode = getInviteCode();
 if (inviteCode) {

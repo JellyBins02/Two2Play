@@ -103,7 +103,10 @@ h2{font-size:clamp(28px,5.5vw,40px);line-height:1.14}
 .form-panel .muted{margin:10px 0 26px}
 form{display:grid;gap:10px}
 label,.tiny-label{font-size:10px;font-weight:800;letter-spacing:1.4px;color:var(--ink-muted);text-transform:uppercase}
-input{width:100%;padding:15px 16px;border:1px solid var(--border-warm);border-radius:14px;background:var(--bg-card);color:var(--ink-main);outline:none;margin-bottom:10px}
+input[type="text"],input[type="url"],input:not([type]){
+  width:100%;padding:15px 16px;border:1px solid var(--border-warm);border-radius:14px;
+  background:var(--bg-card);color:var(--ink-main);outline:none;margin-bottom:10px
+}
 input:focus{border-color:var(--accent-coral);box-shadow:0 0 0 3px rgba(217,107,82,.15)}
 .error-message{font-size:12px;color:#c94a38;min-height:16px;margin:0}
 
@@ -112,7 +115,7 @@ input:focus{border-color:var(--accent-coral);box-shadow:0 0 0 3px rgba(217,107,8
 .page-heading .muted{margin:6px 0 0;font-size:13px}
 .text-button{font-size:12px}
 
-.room-code-panel{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;background:var(--bg-soft);border:1px solid var(--border-warm);border-radius:18px;margin-bottom:28px}
+.room-code-panel{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;background:var(--bg-soft);border:1px solid var(--border-warm);border-radius:18px;margin-bottom:24px}
 .room-code-info{display:grid;gap:4px}
 .room-code-info strong{font:800 24px Manrope,sans-serif;letter-spacing:2.5px;color:var(--ink-main)}
 .button-share{background:var(--bg-card);color:var(--ink-main);border:1px solid var(--border-warm);padding:11px 16px;display:flex;align-items:center;gap:8px;border-radius:13px}
@@ -120,6 +123,207 @@ input:focus{border-color:var(--accent-coral);box-shadow:0 0 0 3px rgba(217,107,8
 
 .section-label{font-size:10px;letter-spacing:1.6px;font-weight:800;color:var(--ink-muted);margin-bottom:12px;display:flex;justify-content:space-between}
 .section-label span{color:var(--ink-subtle)}
+
+/* Music Room (Above Mini-Games) */
+.music-room-wrap{margin-bottom:26px}
+.music-card{
+  background:var(--bg-card);
+  border:1px solid var(--border-warm);
+  border-radius:20px;
+  padding:16px;
+  box-shadow:0 10px 24px rgba(74,56,40,.05);
+}
+.music-header{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px;
+  margin-bottom:14px;
+}
+.music-title{
+  display:block;
+  font:700 19px "Fraunces",Georgia,serif;
+  color:var(--ink-main);
+}
+.music-sub{
+  font-size:12px;
+  color:var(--ink-muted);
+}
+.music-mode-pill{
+  font-size:9px;
+  font-weight:800;
+  letter-spacing:1px;
+  padding:5px 9px;
+  border-radius:999px;
+  background:#fbe6df;
+  color:var(--accent-coral-dark);
+  white-space:nowrap;
+  flex:none;
+}
+.music-mode-pill.ad-free{
+  background:#e1f0e9;
+  color:#3c6e5d;
+}
+.music-account-box{
+  background:var(--bg-soft);
+  border:1px solid var(--border-warm);
+  border-radius:14px;
+  padding:12px;
+  margin-bottom:14px;
+}
+.music-account-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:8px;
+}
+.music-link{
+  font-size:11px;
+  font-weight:700;
+  color:var(--accent-coral-dark);
+  text-decoration:none;
+}
+.music-link:hover{text-decoration:underline}
+.music-checks{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px 18px;
+}
+.music-check{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  font-size:12px;
+  font-weight:700;
+  letter-spacing:0;
+  text-transform:none;
+  color:var(--ink-main);
+  cursor:pointer;
+}
+.music-check input[type="checkbox"]{
+  width:16px;
+  height:16px;
+  margin:0;
+  accent-color:var(--accent-coral);
+}
+.music-rule-note{
+  margin:8px 0 0;
+  font-size:11px;
+  line-height:1.45;
+  color:var(--ink-muted);
+}
+.music-platform-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin-bottom:8px;
+  flex-wrap:wrap;
+}
+.platform-tabs{
+  display:inline-flex;
+  background:var(--bg-soft);
+  border:1px solid var(--border-warm);
+  border-radius:12px;
+  padding:3px;
+  gap:4px;
+}
+.platform-tab{
+  border:0;
+  background:transparent;
+  color:var(--ink-muted);
+  font-size:12px;
+  font-weight:700;
+  padding:6px 12px;
+  border-radius:9px;
+  transition:background .15s,color .15s;
+}
+.platform-tab.active{
+  background:var(--bg-card);
+  color:var(--ink-main);
+  box-shadow:0 2px 6px rgba(74,56,40,.08);
+}
+.music-form{
+  display:grid;
+  grid-template-columns:1fr auto;
+  gap:8px;
+  align-items:center;
+}
+.music-form input{
+  margin-bottom:0;
+  padding:12px 14px;
+  font-size:13px;
+}
+.music-play-btn{
+  padding:12px 18px;
+  border-radius:13px;
+}
+.music-player-area{
+  margin-top:14px;
+  padding-top:12px;
+  border-top:1px solid var(--border-warm);
+}
+.now-playing-bar{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:10px;
+}
+.eq-bars{
+  display:inline-flex;
+  align-items:flex-end;
+  gap:2px;
+  height:14px;
+  width:14px;
+  flex:none;
+}
+.eq-bars span{
+  width:3px;
+  background:var(--accent-coral);
+  border-radius:2px;
+  animation:eqPulse .9s ease-in-out infinite alternate;
+}
+.eq-bars span:nth-child(2){animation-delay:.25s;height:12px}
+.eq-bars span:nth-child(3){animation-delay:.5s;height:8px}
+@keyframes eqPulse{from{height:4px}to{height:14px}}
+.now-playing-meta{
+  display:grid;
+  gap:2px;
+  flex:1;
+  min-width:0;
+}
+.now-playing-meta strong{font-size:13px;color:var(--ink-main)}
+.now-playing-meta small{font-size:11px;color:var(--ink-muted)}
+
+/* Audio-only embed presentation (hides video frame cleanly) */
+.music-embed-shell{
+  position:relative;
+  overflow:hidden;
+  border-radius:14px;
+  border:1px solid var(--border-warm);
+  background:var(--bg-soft);
+}
+.music-embed-shell.is-spotify{
+  height:80px;
+}
+.music-embed-shell.is-spotify iframe{
+  width:100%;
+  height:80px;
+  border:0;
+  display:block;
+}
+.music-embed-shell.is-youtube{
+  height:44px;
+}
+.music-embed-shell.is-youtube iframe{
+  position:absolute;
+  left:0;
+  bottom:0;
+  width:100%;
+  height:220px;
+  border:0;
+}
 
 .games-grid{display:grid;gap:12px}
 .game-card{width:100%;border:1px solid var(--border-warm);background:var(--bg-card);border-radius:18px;padding:14px;display:flex;align-items:center;gap:15px;text-align:left;box-shadow:0 8px 22px rgba(74,56,40,.05);transition:transform .15s,border-color .15s}
@@ -368,3 +572,105 @@ input:focus{border-color:var(--accent-coral);box-shadow:0 0 0 3px rgba(217,107,8
   .flappy-pane{padding:7px;border-radius:14px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+/* Queue list & added-by attribution inside Music Room */
+.music-player-actions{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex:none;
+}
+.music-queue-section{
+  margin-top:14px;
+  padding-top:12px;
+  border-top:1px solid var(--border-warm);
+}
+.music-queue-header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:8px;
+}
+.queue-count{
+  font-size:10px;
+  font-weight:800;
+  color:var(--ink-subtle);
+}
+.music-queue-list{
+  display:grid;
+  gap:7px;
+}
+.queue-empty{
+  margin:0;
+  font-size:12px;
+  color:var(--ink-muted);
+}
+.queue-item{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:9px 11px;
+  background:var(--bg-soft);
+  border:1px solid var(--border-warm);
+  border-radius:13px;
+}
+.queue-index{
+  width:20px;
+  height:20px;
+  border-radius:999px;
+  background:var(--bg-card);
+  border:1px solid var(--border-warm);
+  display:grid;
+  place-items:center;
+  font-size:10px;
+  font-weight:800;
+  color:var(--ink-muted);
+  flex:none;
+}
+.queue-info{
+  display:grid;
+  gap:2px;
+  flex:1;
+  min-width:0;
+}
+.queue-info strong{
+  font-size:12px;
+  color:var(--ink-main);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.queue-by{
+  width:fit-content;
+  font-size:10px;
+  font-weight:800;
+  padding:2px 7px;
+  border-radius:999px;
+}
+.queue-by.coral{
+  background:#f9e2db;
+  color:var(--accent-coral-dark);
+}
+.queue-by.sky{
+  background:#dfeef6;
+  color:#366a88;
+}
+.queue-actions{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  flex:none;
+}
+.queue-mini-btn{
+  border:1px solid var(--border-warm);
+  background:var(--bg-card);
+  color:var(--ink-main);
+  font-size:11px;
+  font-weight:700;
+  padding:4px 8px;
+  border-radius:8px;
+}
+.queue-mini-btn.muted-btn{
+  color:var(--ink-muted);
+  padding:4px 7px;
+}
