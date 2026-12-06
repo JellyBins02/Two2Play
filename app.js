@@ -3,10 +3,12 @@
 
 import { rowingGame } from "./games/rowing.js";
 import { flappyGame } from "./games/flappy.js";
+import { kitchenGame } from "./games/kitchen.js";
 
 const GAME_MODULES = {
   [rowingGame.id]: rowingGame,
-  [flappyGame.id]: flappyGame
+  [flappyGame.id]: flappyGame,
+  [kitchenGame.id]: kitchenGame
 };
 
 const ICE_SERVERS = [
@@ -236,10 +238,21 @@ function renderRoom() {
   }
 }
 
-function getWinnerTitle(winnerSlot) {
-  if (winnerSlot === "TIE") return "It's a Tie!";
-  const winnerName = room?.players?.[winnerSlot]?.name || "A player";
-  return `${winnerName} Wins!`;
+function getOutcomeDisplay(outcome) {
+  if (outcome.title) {
+    return {
+      title: outcome.title,
+      icon: outcome.icon || "success"
+    };
+  }
+  if (outcome.winner === "TIE") {
+    return { title: "It's a Tie!", icon: "info" };
+  }
+  if (outcome.winner === "TEAM") {
+    return { title: "Great Teamwork!", icon: "success" };
+  }
+  const winnerName = room?.players?.[outcome.winner]?.name || "A player";
+  return { title: `${winnerName} Wins!`, icon: "success" };
 }
 
 function checkWinnerPopup() {
@@ -258,7 +271,7 @@ function checkWinnerPopup() {
   if (announcedRoundKey === roundKey) return;
   announcedRoundKey = roundKey;
 
-  const title = getWinnerTitle(outcome.winner);
+  const { title, icon } = getOutcomeDisplay(outcome);
   const subtitle = outcome.subtitle || "";
 
   if (typeof Swal === "undefined") {
@@ -270,7 +283,7 @@ function checkWinnerPopup() {
     Swal.fire({
       title,
       text: subtitle,
-      icon: outcome.winner === "TIE" ? "info" : "success",
+      icon,
       showCancelButton: true,
       confirmButtonText: "Play again",
       cancelButtonText: "Back to home",
@@ -292,7 +305,7 @@ function checkWinnerPopup() {
     Swal.fire({
       title,
       html: `<p style="margin:0 0 8px">${subtitle}</p><small style="color:#7d736b">Waiting for the room owner to play again or return home…</small>`,
-      icon: outcome.winner === "TIE" ? "info" : "success",
+      icon,
       showConfirmButton: false,
       showCancelButton: false,
       allowOutsideClick: false,

@@ -6,9 +6,10 @@ A modular, cozy two-player browser mini-game lounge built with HTML, CSS, ES Mod
 
 - `index.html` — App shell and shared lobby/join/home screens.
 - `styles.css` — Shared warm theme and mini-game layout styles.
-- `app.js` — Core room management, PeerJS networking, screen routing, and host-controlled SweetAlert2 winner modal.
-- `games/rowing.js` — Self-contained **Rowing Race** module (markup, controls, tap logic, and rendering).
-- `games/flappy.js` — Self-contained **Flappy Duo** module (dual side-by-side canvases, physics loop, controls, and rendering).
+- `app.js` — Core room management, PeerJS networking, screen routing, and host-controlled SweetAlert2 outcome modal.
+- `games/rowing.js` — Self-contained **Rowing Race** module (competitive tap sprint).
+- `games/flappy.js` — Self-contained **Flappy Duo** module (side-by-side dual-canvas arcade survival).
+- `games/kitchen.js` — Self-contained **Kitchen Rush** module (cooperative 2-player order prep & plating).
 
 ## Adding a New Mini-Game Later
 
