@@ -95,14 +95,17 @@
         <button id="share-room" class="button button-share"><span aria-hidden="true">↗</span> Invite</button>
       </div>
 
-      <!-- Music Room section placed above the mini-games list -->
+      <!-- Music Room entry card above the mini-games list (opens locally only for the user who clicks it) -->
       <div class="section-label">MUSIC ROOM <span>AUDIO ONLY</span></div>
-      <div id="music-room-mount" class="music-room-wrap"></div>
+      <div id="music-room-entry" class="music-entry-wrap"></div>
 
       <div class="section-label">MINI-GAMES <span id="games-count">03</span></div>
       <div id="games-list" class="games-grid"></div>
       <p id="room-players" class="room-players">Waiting for the other player…</p>
     </section>
+
+    <!-- Dedicated Music Room screen (local navigation per user) -->
+    <section id="screen-music" class="screen"></section>
 
     <!-- Game screen containers populated dynamically by each game module -->
     <section id="screen-rowing" class="screen"></section>

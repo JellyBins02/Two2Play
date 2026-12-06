@@ -27,7 +27,7 @@ const ICE_SERVERS = [
 ];
 
 const $ = (id) => document.getElementById(id);
-const baseScreens = ["home", "name", "join", "games"];
+const baseScreens = ["home", "name", "join", "games", "music"];
 const allScreens = [...baseScreens, ...Object.keys(GAME_MODULES)];
 
 let room = null;
@@ -48,7 +48,7 @@ function showScreen(name) {
     const el = $(`screen-${s}`);
     if (el) el.classList.toggle("active", s === name);
   });
-  if (name === "games" || GAME_MODULES[name]) {
+  if (name === "games" || name === "music" || GAME_MODULES[name]) {
     renderRoom();
   }
 }
@@ -192,12 +192,20 @@ function sendMusicAction(actionType, data = {}) {
 }
 
 function initMusicRoom() {
-  const mountEl = $("music-room-mount");
-  if (!mountEl) return;
-  musicRoom.mount(mountEl, {
-    sendAction: (actionType, data) => sendMusicAction(actionType, data),
-    getContext: () => ({ room, player, isHost }),
-    toast
+  const entryEl = $("music-room-entry");
+  const pageEl = $("screen-music");
+  if (!entryEl || !pageEl) return;
+
+  musicRoom.mount({
+    entryContainer: entryEl,
+    pageContainer: pageEl,
+    api: {
+      sendAction: (actionType, data) => sendMusicAction(actionType, data),
+      getContext: () => ({ room, player, isHost }),
+      openMusicPage: () => showScreen("music"),
+      backToLobby: () => showScreen("games"),
+      toast
+    }
   });
 }
 
@@ -239,7 +247,7 @@ function initGameModules() {
 }
 
 function renderLobbyPermissions() {
-  const gameButtons = document.querySelectorAll(".game-card");
+  const gameButtons = document.querySelectorAll(".game-card[data-game]");
   gameButtons.forEach(btn => {
     btn.classList.toggle("guest-locked", !isHost);
   });
@@ -541,7 +549,7 @@ function bindHostPeerEvents(targetPeer, hostName) {
     saveSession();
     setConnection("Room open");
     $("name-submit").disabled = false;
-    const activeRoomScreens = ["games", ...Object.keys(GAME_MODULES)];
+    const activeRoomScreens = ["games", "music", ...Object.keys(GAME_MODULES)];
     const inActiveRoom = activeRoomScreens.some(s => $(`screen-${s}`)?.classList.contains("active"));
     if (!inActiveRoom) {
       showScreen("games");
@@ -740,7 +748,6 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-// Warn on browser tab/window close if either user has active paid account flags in the room
 window.addEventListener("beforeunload", (e) => {
   if (intentionalLeave || !room || !player) return;
   const activeAccounts = musicRoom.getLoggedInPlatforms(room, player.slot, isHost);
@@ -779,7 +786,6 @@ async function shareRoom() {
   }
 }
 
-// Check if any user has logged-in paid accounts marked in the Music Room before closing/leaving
 async function requestLeaveRoom() {
   if (!room || !player) {
     executeLeaveRoom(false);

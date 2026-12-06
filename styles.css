@@ -674,3 +674,120 @@ input:focus{border-color:var(--accent-coral);box-shadow:0 0 0 3px rgba(217,107,8
   color:var(--ink-muted);
   padding:4px 7px;
 }
+
+/* Music Room Entry Card + Dedicated Screen + Scrollable Queue */
+.music-entry-wrap{margin-bottom:24px}
+.music-art{
+  background:linear-gradient(155deg,#f8e4d8,#e3efe9);
+  display:grid;
+  place-items:center;
+}
+.music-art .vinyl-disc{
+  width:46px;
+  height:46px;
+  border-radius:50%;
+  background:radial-gradient(circle,#3a302a 0 38%,#594a42 40% 100%);
+  box-shadow:0 4px 10px rgba(45,38,34,.18);
+}
+.music-art .vinyl-core{
+  position:absolute;
+  width:14px;
+  height:14px;
+  border-radius:50%;
+  background:var(--accent-coral);
+  border:2px solid #fffaf5;
+}
+.music-art .note-badge{
+  position:absolute;
+  top:10px;
+  right:12px;
+  font-size:13px;
+  font-weight:800;
+  color:var(--accent-sage);
+}
+.music-page-header{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+  margin:8px 0 18px;
+}
+.music-page-header h2{font-size:32px}
+.music-page-header .muted{margin:6px 0 0;font-size:13px}
+.music-player-card{
+  background:var(--bg-card);
+  border:1px solid var(--border-warm);
+  border-radius:20px;
+  padding:16px;
+  margin-bottom:16px;
+  box-shadow:0 10px 24px rgba(74,56,40,.05);
+}
+.eq-bars.paused span{
+  animation:none;
+  height:5px;
+  opacity:.45;
+}
+.music-transport-controls{
+  display:grid;
+  grid-template-columns:1.2fr 1fr 1fr;
+  gap:8px;
+  margin-top:12px;
+}
+.transport-btn{
+  border:1px solid var(--border-warm);
+  background:var(--bg-soft);
+  color:var(--ink-main);
+  border-radius:12px;
+  padding:11px 10px;
+  font-size:13px;
+  font-weight:800;
+  transition:transform .12s,background .15s;
+}
+.transport-btn:active{transform:scale(.98)}
+.transport-btn.primary{
+  background:var(--accent-coral);
+  border-color:var(--accent-coral);
+  color:#fffaf5;
+}
+.transport-btn:disabled{
+  opacity:.45;
+  cursor:not-allowed;
+}
+.scrollable-queue{
+  max-height:190px;
+  overflow-y:auto;
+  padding-right:4px;
+  overscroll-behavior:contain;
+}
+.scrollable-queue::-webkit-scrollbar{width:6px}
+.scrollable-queue::-webkit-scrollbar-thumb{
+  background:#d8cab9;
+  border-radius:999px;
+}
+
+/* Compact account status strip inside dedicated Music Room */
+.music-status-strip{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:10px 12px;
+  background:var(--bg-soft);
+  border:1px solid var(--border-warm);
+  border-radius:14px;
+  margin-bottom:12px;
+}
+.music-status-strip .music-rule-note{
+  margin:0;
+}
+.music-link-btn{
+  border:none;
+  background:transparent;
+  color:var(--accent-coral-dark);
+  font-size:11px;
+  font-weight:800;
+  text-decoration:underline;
+  white-space:nowrap;
+  padding:2px 4px;
+  flex:none;
+}
